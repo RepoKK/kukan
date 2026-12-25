@@ -38,7 +38,7 @@ database. It is where the expensive mistakes are cheap.
 | | Before | After |
 |---|---|---|
 | Python | whatever `mod_wsgi.so` is linked against | 3.12 |
-| Django | 4.2.7 | 6.0 |
+| Django | 4.2.7 | 6.1 |
 | anki | 23.10.1 | 24.11 (ceiling — see below) |
 | PSNAWP | 1.3.3 | 3.0.3 |
 | Application process | inside httpd (mod_wsgi) | `kukan.service` (gunicorn) |
@@ -121,7 +121,7 @@ which uv || curl -LsSf https://astral.sh/uv/install.sh | sh
 
 The upgrade deploys from `master`. Get the work there first.
 
-`master` is currently 38 commits behind and **zero commits ahead** — every
+`master` is behind and **zero commits ahead** — every
 stage branch was built on the one before it, so this is a fast-forward, not a
 merge with conflicts.
 
@@ -144,8 +144,8 @@ From your machine, in a clone of the repository:
 
 ```bash
 git fetch origin
-git rev-list --count origin/master..origin/stage-10a-htmx-infra   # expect 38
-git rev-list --count origin/stage-10a-htmx-infra..origin/master   # expect 0
+git rev-list --count origin/master..origin/stage-11-parallel-run   # the release
+git rev-list --count origin/stage-11-parallel-run..origin/master   # expect 0
 ```
 
 If the second number is not 0, someone has committed to `master` since the
@@ -156,15 +156,15 @@ rather than during a deploy.
 
 In the GitHub UI, take the pull request out of draft (*Ready for review*), then
 merge it. **Choose "Rebase and merge" or "Create a merge commit" — not
-"Squash and merge".** The stage commits are the unit of rollback; squashing 38
-of them into one means a bad stage can only be reverted by reverting all of
+"Squash and merge".** The stage commits are the unit of rollback; squashing
+them into one means a bad stage can only be reverted by reverting all of
 them.
 
 Or from the command line:
 
 ```bash
 git checkout master
-git merge --ff-only origin/stage-10a-htmx-infra
+git merge --ff-only origin/stage-11-parallel-run
 git push origin master
 ```
 
@@ -178,8 +178,8 @@ looking for:
 
 ```bash
 git checkout master && git pull
-git tag -a pre-stage10 <SHA-OF-OLD-MASTER> -m 'Last commit before the Python 3.12 / Django 6 / HTMX upgrade'
-git tag -a stage10 -m 'Python 3.12, Django 6.0, gunicorn, HTMX frontend'
+git tag -a pre-stage10 <SHA-OF-OLD-MASTER> -m 'Last commit before the Python 3.12 / Django 6.1 / HTMX upgrade'
+git tag -a stage10 -m 'Python 3.12, Django 6.1, gunicorn, HTMX frontend'
 git push origin pre-stage10 stage10
 ```
 
@@ -244,6 +244,14 @@ crontab -l          # expect: "no crontab for fred"
 than serving a debug page to the internet, which is what the arrangement it
 replaced did.
 
+The file is readable by the `kukan` group, and cron runs as `fred`, so `fred`
+has to be in it. Log out and back in afterwards for that to take effect:
+
+```bash
+getent group kukan || sudo groupadd kukan
+sudo usermod -aG kukan fred
+```
+
 ```bash
 sudo install -d -o root -g kukan -m 0750 /etc/kukan
 sudo install -o root -g kukan -m 0640 \
@@ -261,6 +269,8 @@ Fill in:
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://kukanjiten.com,https://www.kukanjiten.com` |
 | `DROPBOX_TOKEN` | From the old `settings_prod.py` |
 | `TEMPMON_API_KEY` | **From the old settings, unchanged.** See the warning below |
+| `DJANGO_ADMINS` | Who gets error reports and the Anki summary. The addresses in `ADMINS` in the old `settings_prod.py`; empty sends nothing |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DJANGO_SERVER_EMAIL` | Optional. Copy whichever of these the old `settings_prod.py` sets (`DJANGO_SERVER_EMAIL` is its `SERVER_EMAIL`); the default is a mail server on this machine |
 | `ANKI_*_USER` / `ANKI_*_PASSWORD` | Three accounts: ayumi, fred, test2 |
 | `LETSENCRYPT_ROOT` | `/home/fred/letsencrypt` |
 | `KUKAN_WEBROOT` | `/home/fred/kukan/` |
@@ -547,6 +557,11 @@ and a virtualenv activation, because cron runs with a near-empty environment:
 without it the jobs start with no `DJANGO_SECRET_KEY` and `prod.py` refuses to
 load.
 
+**Check that each Django line says
+`export DJANGO_SETTINGS_MODULE=kukansite.settings.prod`.** It is copied from the
+environment `set_cron` ran in. If it says `dev`, the env file was not sourced:
+the nightly jobs would run with dummy AnkiWeb accounts and DEBUG on.
+
 Put that side by side with the backup from section 5 and read both:
 
 ```bash
@@ -735,8 +750,12 @@ it if so.
 
 ```bash
 sudo -e /etc/kukan/kukan.env      # set DJANGO_SECRET_KEY_FALLBACKS=
-sudo systemctl reload kukan
+sudo systemctl restart kukan
 ```
+
+`restart`, not `reload`: systemd reads the env file only when it starts the
+service, so after a reload the workers still have the old values. The same goes
+for any other change to that file.
 
 Leaving it set means the key that was published in git history still signs
 valid sessions.

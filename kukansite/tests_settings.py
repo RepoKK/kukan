@@ -40,6 +40,7 @@ COMPLETE_PROD_ENV = {
     'ANKI_FRED_PASSWORD': 'p2',
     'ANKI_TEST2_USER': 't@x.com',
     'ANKI_TEST2_PASSWORD': 'p3',
+    'DJANGO_ADMINS': 'admin@example.com',
 }
 
 
@@ -69,6 +70,13 @@ def load_prod_settings(env_overrides, remove=()):
         print('ALLOWED_HOSTS=%s' % ','.join(prod.ALLOWED_HOSTS))
         print('SSL_REDIRECT=%s' % prod.SECURE_SSL_REDIRECT)
         print('HAS_SETTINGS_PROD_FALLBACK=%s' % hasattr(prod, 'PSN_TOKEN'))
+        print('ADMINS=%s' % prod.ADMINS)
+        for alias, mailer in prod.MAILERS.items():
+            options = mailer['OPTIONS']
+            print('MAILER %s %s:%s silent=%s' % (
+                alias, options['host'], options['port'],
+                options.get('fail_silently', False)))
+        print('LOG_MAILER=%s' % prod.LOGGING['handlers']['mail_admins']['using'])
     """)
     result = subprocess.run(
         [sys.executable, '-c', script],
@@ -200,6 +208,53 @@ class ProdSettingsTest(SimpleTestCase):
                     code, 0,
                     f'prod settings loaded without {name}:\n{stdout}')
                 self.assertIn('ImproperlyConfigured', stderr)
+
+    def test_admins_come_from_the_environment(self):
+        _, stdout, _ = load_prod_settings(
+            {**COMPLETE_PROD_ENV, 'DJANGO_ADMINS': 'a@x.com, b@x.com'})
+        self.assertIn("ADMINS=['a@x.com', 'b@x.com']", stdout)
+
+    def test_admins_may_be_empty_but_not_missing(self):
+        """Empty is a decision; missing is how the alerts got lost."""
+        code, stdout, stderr = load_prod_settings(
+            {**COMPLETE_PROD_ENV, 'DJANGO_ADMINS': ''})
+        self.assertEqual(code, 0, stderr)
+        self.assertIn('ADMINS=[]', stdout)
+
+    def test_a_dead_mail_server_only_silences_the_error_reports(self):
+        """The logging handler must never raise into add_temp_point, while
+        sync_anki should still fail visibly if its summary cannot be sent."""
+        _, stdout, stderr = load_prod_settings(
+            {**COMPLETE_PROD_ENV, 'EMAIL_HOST': 'smtp.example.com',
+             'EMAIL_PORT': '587'})
+        self.assertIn('MAILER default smtp.example.com:587 silent=False',
+                      stdout, stderr)
+        self.assertIn('MAILER errors smtp.example.com:587 silent=True', stdout)
+        self.assertIn('LOG_MAILER=errors', stdout)
+
+    def test_every_error_mail_handler_uses_the_silent_mailer(self):
+        """Asserted on the configured loggers, not the setting: Django adds a
+        mail handler of its own, and with the mail server down that one turned
+        every logged request error into a dropped connection."""
+        script = textwrap.dedent("""
+            import logging
+            from django.conf import settings
+            from django.utils.log import AdminEmailHandler, configure_logging
+            configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+            loggers = [logging.root, *(
+                logging.getLogger(name) for name in logging.root.manager.loggerDict)]
+            print(sorted({handler.using for logger in loggers
+                          for handler in logger.handlers
+                          if isinstance(handler, AdminEmailHandler)}, key=str))
+        """)
+        result = subprocess.run(
+            [sys.executable, '-c', script],
+            env={'PATH': os.environ.get('PATH', ''), 'PYTHONPATH': REPO_ROOT,
+                 'DJANGO_SETTINGS_MODULE': 'kukansite.settings.prod',
+                 **COMPLETE_PROD_ENV},
+            capture_output=True, text=True, cwd=REPO_ROOT, timeout=120,
+            check=False)
+        self.assertEqual(result.stdout.strip(), "['errors']", result.stderr)
 
     def test_no_settings_prod_star_import_remains(self):
         """PSN_TOKEN was a vestigial setting that only the old settings.py

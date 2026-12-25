@@ -27,8 +27,9 @@ cron. See deploy/kukan.env.example for the full list, and
 that the nightly jobs see the same configuration the web process does.
 """
 
-from kukansite.env import env, env_list
+from kukansite.env import env, env_bool, env_int, env_list
 from kukansite.settings.base import *  # noqa: F403
+from kukansite.settings.base import LOGGING, SERVER_EMAIL
 
 DEBUG = False
 
@@ -69,6 +70,37 @@ ANKI_ACCOUNTS = {
         'backup': False,
     },
 }
+
+# Who gets the error reports and the Anki sync summary. Required, because with
+# no ADMINS Django drops both without a word; set it empty to mean "nobody".
+ADMINS = env_list('DJANGO_ADMINS')
+SERVER_EMAIL = env('DJANGO_SERVER_EMAIL', SERVER_EMAIL)
+
+_SMTP = {
+    'host': env('EMAIL_HOST', 'localhost'),
+    'port': env_int('EMAIL_PORT', 25),
+    'username': env('EMAIL_HOST_USER', ''),
+    'password': env('EMAIL_HOST_PASSWORD', ''),
+    'use_tls': env_bool('EMAIL_USE_TLS', False),
+    # add_temp_point logs errors while the sensor waits for its answer.
+    'timeout': 10,
+}
+MAILERS = {
+    'default': {
+        'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+        'OPTIONS': _SMTP,
+    },
+    # For the logging handler. A mail server that is down must not turn a
+    # logged error into an exception: add_temp_point would lose the reading.
+    'errors': {
+        'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+        'OPTIONS': {**_SMTP, 'fail_silently': True},
+    },
+}
+LOGGING['handlers']['mail_admins']['using'] = 'errors'
+# Django gives its own logger a second mail handler, which would use 'default'
+# and raise. Without it, those records reach the root handlers above.
+LOGGING['loggers']['django'] = {'handlers': []}
 
 # Security. The site is HTTPS-only behind Apache; without SSL redirect and
 # secure cookies the session cookie can be sent in clear on a first request.

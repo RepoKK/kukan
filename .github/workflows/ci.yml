@@ -76,6 +76,7 @@ jobs:
           DJANGO_ALLOWED_HOSTS: kukanjiten.com
           DROPBOX_TOKEN: ci
           TEMPMON_API_KEY: ci
+          DJANGO_ADMINS: ''
           ANKI_AYUMI_USER: a@example.com
           ANKI_AYUMI_PASSWORD: ci
           ANKI_FRED_USER: f@example.com

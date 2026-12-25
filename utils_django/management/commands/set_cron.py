@@ -40,13 +40,21 @@ class Command(FBaseCommand):
     # so `kukansite.settings.prod` raises ImproperlyConfigured and backup_db
     # never runs. `set -a` exports everything the file defines; `set +a`
     # restores the default so nothing later is exported by accident.
+    #
+    # The settings module is pinned to the one generating the crontab, and
+    # after the env file so that it wins. manage.py falls back to the dev
+    # settings when nothing names a module, which is how the nightly jobs
+    # would otherwise run: DEBUG on, and dummy AnkiWeb accounts.
     ENV_FILE = '/etc/kukan/kukan.env'
 
     def __init__(self):
         super().__init__()
         virtual_env = os.path.join(sys.exec_prefix, 'bin', 'activate')
         env_file = getattr(settings, 'CRON_ENV_FILE', self.ENV_FILE)
-        self.env_prefix = (f'set -a; . {env_file}; set +a;' if env_file else '')
+        load_env = f'set -a; . {env_file}; set +a; ' if env_file else ''
+        self.env_prefix = (
+            f'{load_env}export DJANGO_SETTINGS_MODULE='
+            f'{os.environ["DJANGO_SETTINGS_MODULE"]};')
         self.base_string = (
             f'{{}} {self.env_prefix} source {virtual_env}; '
             f'python {{}}/manage.py {{}}')

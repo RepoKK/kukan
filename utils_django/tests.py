@@ -321,7 +321,9 @@ class TestSetCron(TestCase):
         # cron has no environment of its own, so each Django job sources the
         # production env file before activating the venv. Without it the job
         # starts with no DJANGO_SECRET_KEY and prod settings refuse to load.
-        self.env = 'set -a; . /etc/kukan/kukan.env; set +a;'
+        self.env = ('set -a; . /etc/kukan/kukan.env; set +a; '
+                    'export DJANGO_SETTINGS_MODULE='
+                    f'{os.environ["DJANGO_SETTINGS_MODULE"]};')
 
     def test_get_cron_stings(self):
         test_setting = [
@@ -379,6 +381,23 @@ class TestSetCron(TestCase):
         self.assertIn('set -a; . /etc/kukan/kukan.env; set +a;', line)
         self.assertLess(line.index('kukan.env'), line.index('activate'),
                         'the env file must be sourced before the venv')
+
+    def test_django_jobs_run_under_the_settings_that_generated_them(self):
+        """manage.py defaults to the dev settings. A crontab that does not
+        name a module therefore runs the nightly Anki sync with DEBUG on and
+        dummy accounts, and says nothing about it."""
+        with override_settings(CRON_CFG=[{'schedule': '05 12 * * 1-5',
+                                          'command': 'sync_anki'}]), \
+                patch.dict(os.environ,
+                           DJANGO_SETTINGS_MODULE='kukansite.settings.prod'):
+            out = StringIO()
+            call_command('set_cron', stdout=out)
+            line = out.getvalue().splitlines()[1]
+
+        setting = 'export DJANGO_SETTINGS_MODULE=kukansite.settings.prod;'
+        self.assertIn(setting, line)
+        self.assertLess(line.index('kukan.env'), line.index(setting))
+        self.assertLess(line.index(setting), line.index('manage.py'))
 
     def test_non_django_jobs_do_not_source_the_env_file(self):
         """certbot needs no Django configuration, so its line stays bare."""
