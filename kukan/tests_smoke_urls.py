@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from kukan.management.commands.smoke_urls import DEFAULT_SKIP, iter_url_names
 
@@ -78,6 +78,16 @@ class SmokeUrlsCommandTest(TestCase):
         """Django's own admin is not this project's code to smoke-test."""
         output = self.run_command(verbosity=2)
         self.assertNotIn('admin:', output)
+
+    @override_settings(ALLOWED_HOSTS=['kukanjiten.com'],
+                       SECURE_SSL_REDIRECT=True)
+    def test_the_views_are_reached_under_production_settings(self):
+        """Production refuses the test client's default host with a 400 and
+        redirects plain http with a 301. A 301 is not counted as a failure, so
+        that one would pass without rendering a single page."""
+        output = self.run_command(verbosity=2)
+        self.assertIn('200  kukan:stats', output)
+        self.assertNotIn('301  ', output)
 
     def test_named_user_is_used(self):
         User.objects.create_user('someone', password='pwd')
@@ -144,8 +154,8 @@ class SmokeUrlsFailureReportingTest(TestCase):
         with patch('kukan.management.commands.smoke_urls.Client') as client_cls:
             client_cls.return_value.get.return_value.status_code = 200
             call_command('smoke_urls', stdout=StringIO())
-        self.assertEqual(client_cls.call_args.kwargs,
-                         {'raise_request_exception': False})
+        self.assertIs(client_cls.call_args.kwargs['raise_request_exception'],
+                      False)
 
     def test_a_single_broken_view_does_not_stop_the_walk(self):
         """End to end: a view that raises is reported, and the walk continues.

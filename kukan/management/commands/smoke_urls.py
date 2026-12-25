@@ -11,6 +11,7 @@ large template or dependency refresh introduces.
 """
 import logging
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.test import Client
@@ -50,6 +51,17 @@ def iter_url_names(resolver, namespace=None):
             yield f'{namespace}:{entry.name}' if namespace else entry.name
 
 
+def allowed_host():
+    """A host name this configuration accepts.
+
+    The test client's own default, 'testserver', is refused by the production
+    settings, and every page then comes back as a 400.
+    """
+    if '*' in settings.ALLOWED_HOSTS:
+        return 'testserver'
+    return settings.ALLOWED_HOSTS[0].lstrip('.') if settings.ALLOWED_HOSTS else 'localhost'
+
+
 class Command(BaseCommand):
     help = 'GET every no-argument URL as a logged-in user and report failures.'
 
@@ -64,7 +76,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         # Let a broken view come back as a 500 instead of blowing up the walk:
         # reporting every failing URL in one run is the whole point.
-        client = Client(raise_request_exception=False)
+        client = Client(raise_request_exception=False,
+                        SERVER_NAME=allowed_host())
         client.force_login(self.get_user(options['username']))
 
         skip = dict(DEFAULT_SKIP)
@@ -83,7 +96,8 @@ class Command(BaseCommand):
                 skipped.append((name, url, skip[name]))
                 continue
 
-            status = client.get(url).status_code
+            # https, or SECURE_SSL_REDIRECT answers for the view with a 301.
+            status = client.get(url, secure=True).status_code
             checked.append((name, url, status))
             if status >= 400:
                 failures.append((name, url, status))
