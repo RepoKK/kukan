@@ -1,6 +1,6 @@
 # Rehearsing the upgrade
 
-How to run the whole upgraded stack — Python 3.12, Django 6.0, gunicorn behind
+How to run the whole upgraded stack — Python 3.12, Django 6.1, gunicorn behind
 httpd, the HTMX/Alpine frontend — against a scrubbed copy of the real database,
 in a container, without touching the live site.
 
@@ -25,9 +25,10 @@ start it until this has passed.
 9. [Reach it from your machine](#9-reach-it-from-your-machine)
 10. [What to check](#10-what-to-check)
 11. [Rehearsing the nightly jobs](#11-rehearsing-the-nightly-jobs)
-12. [When something fails](#12-when-something-fails)
-13. [Teardown](#13-teardown)
-14. [Sign-off checklist](#14-sign-off-checklist)
+12. [Leaving it running beside the live site](#12-leaving-it-running-beside-the-live-site)
+13. [When something fails](#13-when-something-fails)
+14. [Teardown](#14-teardown)
+15. [Sign-off checklist](#15-sign-off-checklist)
 
 ---
 
@@ -149,12 +150,12 @@ sudo -iu kukanstage
 
 git clone https://github.com/RepoKK/kukan.git ~/kukan
 cd ~/kukan
-git checkout stage-10a-htmx-infra
+git checkout stage-11-parallel-run
 git log --oneline -1
 ```
 
-`stage-10a-htmx-infra` is the branch carrying the frontend rewrite. It sits on
-top of the whole stage chain (0 through 8), so checking it out gives you every
+`stage-11-parallel-run` sits on top of the whole stage chain, including the
+frontend rewrite, so checking it out gives you every
 stage at once — there is nothing else to merge in.
 
 > **If the branch name has moved on.** List what is there and take the newest
@@ -257,8 +258,9 @@ it httpd inside the container cannot read the mount.
 
 That runs migrations first (the copy's schema is whatever was last deployed,
 and scrubbing goes through the ORM), then resets every password to `dev`,
-replaces the PSN npsso token with the `__dummy__` sentinel, and deletes every
-session. Confirm it:
+replaces the PSN npsso token with the `__dummy__` sentinel, deletes every
+session, and clears the "already running" lock that `backup_db` leaves in its own
+older backups. Confirm it:
 
 ```bash
 sqlite3 ~/kukan-data/db.sqlite3 \
@@ -517,7 +519,10 @@ rehearsable here — which is itself worth knowing before the real upgrade.
 
 ```bash
 # Shorthand for the rest of this section.
-alias stagemanage='podman exec kukan-staging bash -c "cd /opt/kukan && set -a && . deploy/staging.env && set +a && DJANGO_SETTINGS_MODULE=kukansite.settings.prod .venv/bin/python manage.py"'
+stagemanage() {
+    podman exec kukan-staging bash -c 'cd /opt/kukan && set -a && . deploy/staging.env && set +a &&
+        DJANGO_SETTINGS_MODULE=kukansite.settings.prod .venv/bin/python manage.py "$@"' stagemanage "$@"
+}
 ```
 
 **`backup_db`** — expect it to fail at the Dropbox upload with an
@@ -553,8 +558,9 @@ stagemanage set_cron
 
 Read that output now. It is three entries — `certbot renew` at 01:23,
 `backup_db` at 03:03, `sync_anki` at 04:04 — each Django one prefixed with
-`set -a; . /etc/kukan/kukan.env; set +a;` and a virtualenv activation, because
-cron runs with a near-empty environment.
+`set -a; . /etc/kukan/kukan.env; set +a;`,
+`export DJANGO_SETTINGS_MODULE=kukansite.settings.prod;` and a virtualenv
+activation, because cron runs with a near-empty environment.
 
 On the live box, `set_cron --exec` **replaces the entire crontab** via stdin —
 there is no merge — and that is the single most destructive command in the
@@ -562,7 +568,39 @@ upgrade.
 
 ---
 
-## 12. When something fails
+## 12. Leaving it running beside the live site
+
+Section 8 runs the container in the foreground and discards it on exit. To keep
+it up for days, start it detached instead:
+
+```bash
+podman run -d --restart=on-failure --name kukan-staging \
+    -p 127.0.0.1:18443:8443 \
+    -v ~/kukan-data:/data:Z \
+    kukan-staging
+podman logs -f kukan-staging
+```
+
+It does not come back by itself after a reboot; `podman start kukan-staging`.
+
+What it is while it runs:
+
+- **A copy, going one way.** Edits made in it are lost at the cutover, and edits
+  on the live site do not appear in it. To refresh it, `podman stop
+  kukan-staging`, repeat section 7, then `podman start kukan-staging`.
+- **No sensor readings.** The device posts to one URL, the live one.
+- **No nightly jobs.** Leave the real ones to the live site. A second `backup_db`
+  with the real token overwrites the live backup, because the Dropbox paths are
+  the same; a second `sync_anki` edits the same AnkiWeb collections; and only one
+  certbot may own the certificate.
+
+**Do not install a second checkout beside the live one** (`/home/fred/kukan-new`)
+instead. The settings put the Anki collections and the backup staging directory
+in `db/` next to the checkout, so both would use `/home/fred/db`.
+
+---
+
+## 13. When something fails
 
 **The build.** `~/build.log` has everything. The two failures seen before:
 
@@ -600,10 +638,11 @@ The database bind mount survives a rebuild; you do not need to re-scrub.
 
 ---
 
-## 13. Teardown
+## 14. Teardown
 
 ```bash
 podman stop kukan-staging          # or Ctrl-C
+podman rm kukan-staging            # only if it was started with -d
 podman rmi kukan-staging
 podman system prune -a             # reclaims the build cache
 rm -rf ~/kukan-data ~/kukan        # the scrubbed copy and the clone
@@ -615,7 +654,7 @@ image layer.
 
 ---
 
-## 14. Sign-off checklist
+## 15. Sign-off checklist
 
 Do not start the real upgrade until every line here is ticked.
 
