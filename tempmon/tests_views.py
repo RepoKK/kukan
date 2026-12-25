@@ -28,6 +28,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from tempmon.models import DataPoint, GamePerSessionInfo, PlaySession, PsGame
+from tempmon.psn import NullPsnClient, reset_psn
 from tempmon.views import FGenericMinMaxDurationMin, PlaySessionGraphView, format_duration
 
 # A session with a known shape: three games, some idle time, 10-second steps.
@@ -546,6 +547,11 @@ class TestPlaytimeChartViewShared(PlaytimeViewTestBase):
         """The original walked `PsGame`, then `gamepersessioninfo_set` per
         game, then `gs.session` per row -- an N+1 on a page whose whole job is
         to aggregate. One query now, whatever the catalogue looks like."""
+        # Building the PSN client reads the token from the database, once per
+        # process: whether that lands in the first count depends on test order.
+        reset_psn(NullPsnClient('no token'))
+        self.addCleanup(reset_psn)
+
         def queries_for(game_count):
             GamePerSessionInfo.objects.all().delete()
             PsGame.objects.exclude(
