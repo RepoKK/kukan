@@ -23,10 +23,10 @@ dependencies = [
     # Present so the staging container can rehearse the stage 7 cutover.
     "gunicorn>=21.2",
     "html2text",
-    "Janome",
+    "ipadic",
     "lxml",
     "Markdown",
-    "pandas",
+    "mecab-python3",
     # PINNED EXACTLY, not floored. PSNAWP has no deprecation policy and 3.0.0
     # renamed or removed most of what tempmon touches; a silent minor bump is
     # how the sensor endpoint stops recording which game is running. Read

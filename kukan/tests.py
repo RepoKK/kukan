@@ -5,6 +5,7 @@ import os
 import unittest
 import urllib.parse
 from collections import Counter, namedtuple
+from concurrent.futures import ThreadPoolExecutor
 from io import StringIO
 from unittest.mock import MagicMock, mock_open, patch
 
@@ -19,7 +20,7 @@ from django.urls import reverse
 from kukan.apps import kukanConfig
 from kukan.exporting import Exporter
 from kukan.forms import ExampleForm, KotowazaForm
-from kukan.jautils import JpnText, hir2kat, kat2hir
+from kukan.jautils import JpnText, hir2kat, kat2hir, tokenize
 from kukan.models import Bushu, Example, ExMap, Kanji, Kanken, Kotowaza, Reading, YomiJoyo
 from kukan.onlinepedia import DefinitionKanjipedia
 from kukan.templatetags.ja_tags import furigana_bracket, furigana_html, furigana_remove, furigana_ruby
@@ -110,7 +111,7 @@ class FuriganaTest(TestCase):
             tok_reading = list(pattern.replace('かな', '').replace('漢字', 'かんじ').split('-'))
 
             with self.subTest(pattern=pattern):
-                with patch('kukan.jautils.JpnText.LightTokenizer.tokenize') as mock_tokenize, \
+                with patch('kukan.jautils.tokenize') as mock_tokenize, \
                         patch('kukan.jautils.JpnText.TextToken.__init__') as mock_text_token, \
                         patch('kukan.jautils.JpnText._check_furigana'):
                     mock_tokenize.return_value = [MagicMock(surface=surface, reading=reading.translate(hir2kat))]
@@ -216,6 +217,22 @@ class FuriganaTest(TestCase):
                 self.assertListEqual(expected_errors, jpn_text.get_furigana_errors())
                 self.assertEqual(expected_furigana, jpn_text.furigana())
 
+    def test_tokens_add_up_to_the_text(self):
+        """Whitespace included: anything lost is reported to the user as a
+        text that cannot be reconstructed."""
+        for text in ['漢字 仮名', '漢字　仮名', ' 漢字\n仮名 ', 'ABC、漢字', '', ' ']:
+            with self.subTest(text=text):
+                self.assertEqual(text, ''.join(t.surface for t in tokenize(text)))
+
+    def test_a_word_not_in_the_dictionary_has_no_reading(self):
+        self.assertIn('*', [t.reading for t in tokenize('須弥山')])
+
+    def test_tokenize_from_several_threads(self):
+        """gunicorn runs four, sharing one MeCab tagger."""
+        texts = ['お差し支えなければ', '四字熟語の辞典', '漢字', '身体'] * 50
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual([tokenize(t) for t in texts], list(pool.map(tokenize, texts)))
+
     def test_guess_furigana_error_yomi(self):
         for sentence, expected_yomi, expected_errors in [
             ('身体', 'からだ', ['推測振り仮名と元の読み方が合致しない'])
@@ -225,7 +242,7 @@ class FuriganaTest(TestCase):
                 self.assertListEqual(expected_errors, jpn_text.get_furigana_errors())
 
     def test_guess_furigana_error_kanji(self):
-        with patch('kukan.jautils.JpnText.LightTokenizer.tokenize') as mock_tokenize:
+        with patch('kukan.jautils.tokenize') as mock_tokenize:
             mock_tokenize.return_value = [MagicMock(surface='身体', reading='カラダ')]
             jpn_text = JpnText.from_text('体', expected_yomi='からだ')
 

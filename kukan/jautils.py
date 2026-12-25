@@ -1,8 +1,9 @@
 import re
-from multiprocessing.connection import Client
+import threading
+from collections import namedtuple
 
-from django.conf import settings
-from janome.tokenizer import Tokenizer
+import ipadic
+import MeCab
 
 katakana_chart = ('ァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノ'
                   'ハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロヮワヰヱヲンヴヵヶヽヾ')
@@ -23,33 +24,46 @@ kat2hir = str.maketrans(katakana_chart, hiragana_chart)
 digit_ful2half = str.maketrans(fullwidth_digit_chart, halfwidth_digit_chart)
 
 
+Token = namedtuple('Token', ['surface', 'reading'])
+
+# MeCab maps its dictionary from disk, so this costs a few MB. One Tagger for
+# the process, and a lock because it is not safe to share between threads.
+_tagger = MeCab.Tagger(ipadic.MECAB_ARGS)
+_tagger_lock = threading.Lock()
+
+# Position of the reading in an IPADIC feature list. Words MeCab does not know
+# have a shorter list.
+READING_FIELD = 7
+
+
+def tokenize(text):
+    """Split Japanese text into Tokens. The reading is in katakana, '*' if unknown."""
+    tokens = []
+    # MeCab drops whitespace; keep it, so that the tokens add up to the text.
+    for chunk in re.split(r'(\s+)', text):
+        if not chunk:
+            continue
+        if chunk.isspace():
+            tokens.append(Token(chunk, chunk))
+            continue
+        with _tagger_lock:
+            parsed = _tagger.parse(chunk)
+        for line in parsed.splitlines():
+            if line == 'EOS':
+                break
+            surface, features = line.split('\t', 1)
+            features = features.split(',')
+            tokens.append(Token(surface, features[READING_FIELD]
+                                if len(features) > READING_FIELD else '*'))
+    return tokens
+
+
 class JpnText:
     """
     New class to handle Japanese text with optional Furigana.
 
     Furigana format is [KANJI|FURIGANA|f]
     """
-    class LightTokenizer:
-        """
-        Provide an interface to a resident process in prod, and just using directly the Tokenizer in dev
-
-        The Tokenizer is heavy, and having each of the instance of the Apache instantiating it consume too much RAM
-        """
-
-        full_tokenizer = Tokenizer() if not hasattr(settings, 'JANOME_PORT') else None
-
-        @classmethod
-        def tokenize(cls, text):
-            if cls.full_tokenizer:
-                res = cls.full_tokenizer.tokenize(text)
-            else:
-                with Client(('localhost', settings.JANOME_PORT), authkey=settings.JANOME_KEY) as conn:
-                    conn.send([text])
-                    res = conn.recv()
-            return res
-
-    tokenizer = LightTokenizer()
-
     class TextToken:
 
         def __init__(self, origin, furigana=None):
@@ -125,7 +139,7 @@ class JpnText:
     def from_text(cls, text, expected_yomi=None):
         token_list = []
 
-        for tok in cls.tokenizer.tokenize(text):
+        for tok in tokenize(text):
                 token_list.extend(cls.TextToken.get_sub_token(tok.surface, tok.reading))
 
         return cls(text, token_list=token_list, expected_yomi=expected_yomi)

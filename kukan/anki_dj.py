@@ -1,15 +1,19 @@
+import csv
 import logging
 import os
 import weakref
 from collections import namedtuple
 
-import pandas as pd
-from anki.collection import Collection, ImportCsvRequest
-from anki.sync_pb2 import SyncStatusResponse
 from django.conf import settings
+
+# `anki` is imported where it is used. The web application imports this module
+# for its list of profiles, and should not carry 30 MB of library for that.
 
 Deck = namedtuple('Deck', ['name', 'model', 'file_name'])
 logger = logging.getLogger(__name__)
+
+# Notes can be longer than the csv module's default limit of 128 kB.
+csv.field_size_limit(2 ** 31 - 1)
 
 
 class AnkiProfile:
@@ -29,6 +33,8 @@ class AnkiProfile:
         self._finalizer = weakref.finalize(self, self.close_collection)
 
     def open_collection(self):
+        from anki.collection import Collection
+
         self.col = Collection(os.path.join(settings.ANKI_DB_DIR,
                                            self.name,
                                            r'collection.anki2'))
@@ -52,6 +58,8 @@ class AnkiProfile:
         return file_name
 
     def import_file(self, deck):
+        from anki.collection import ImportCsvRequest
+
         file_name = self.get_deck_import_file(deck)
         metadata = self.col.get_csv_metadata(path=file_name, delimiter=None)
         request = ImportCsvRequest(path=file_name, metadata=metadata)
@@ -61,31 +69,25 @@ class AnkiProfile:
                 len(response.log.first_field_match),
                 len(response.log.duplicate))
 
-    def delete_missing_notes(self, deck, df_anki_export_all):
-        file_name = self.get_deck_import_file(deck)
-        df_anki_export = df_anki_export_all[
-            df_anki_export_all.iloc[:, 2] == deck.name]
+    def delete_missing_notes(self, deck, anki_rows):
+        """Delete the deck's notes which the site no longer exports.
 
-        df_web_side = self.read_anki_csv(file_name)
-        df_web_side[2] = df_web_side[2].astype(str)
-        df_web_side.columns = [1, 2, 3]
-        assert not df_web_side.duplicated().any()
+        :param anki_rows: every note in the collection, as read_anki_csv
+            returns them with the GUID: (guid, notetype, deck, first field)
+        """
+        web_notes = self.read_anki_csv(self.get_deck_import_file(deck))
+        assert len(web_notes) == len(set(web_notes))
+        web_notes = set(web_notes)
 
-        df_merge = pd.merge(df_anki_export.set_index([1, 2, 3]),
-                            df_web_side.set_index([1, 2, 3]),
-                            left_index=True, right_index=True, how='outer',
-                            indicator=True)
-        df_merge.columns = ['GUID', '_merge']
-        assert df_merge[df_merge['_merge'] == 'right_only'].empty
+        anki_notes = [(guid, tuple(note)) for guid, *note in anki_rows
+                      if note[1] == deck.name]
+        # The import ran first, so a note only the site has means it failed.
+        assert web_notes <= {note for _, note in anki_notes}
 
-        # DF of GUID, ID
-        df_ids = pd.DataFrame(self.col.db.all("select guid, id from notes"),
-                              columns=['GUID', 'ID'])
-
-        list_to_delete = pd.merge(
-            df_ids,
-            df_merge[df_merge['_merge'] == 'left_only']
-        )['ID'].to_list()
+        missing = {guid for guid, note in anki_notes if note not in web_notes}
+        list_to_delete = [
+            note_id for guid, note_id
+            in self.col.db.all("select guid, id from notes") if guid in missing]
 
         if (len_del := len(list_to_delete)) == 0:
             pass
@@ -109,31 +111,27 @@ class AnkiProfile:
                 f'#notetype column:{with_guid+1}',
                 f'#deck column:{with_guid+2}'
         ]
-        with open(file_name, encoding='utf-8') as input_file:
+        with open(file_name, encoding='utf-8', newline='') as input_file:
             head = [next(input_file).strip() for _ in range(len(comments))]
             assert head == comments, 'Expected comments not found'
-        return pd.read_csv(file_name, usecols=list(range(3 + with_guid)),
-                           skiprows=len(comments), header=None,
-                           delimiter='\t')
+            return [tuple(row[:3 + with_guid])
+                    for row in csv.reader(input_file, delimiter='\t') if row]
 
     def apply_to_anki(self):
         decks = [d.name for d in self.profile['decks']]
         assert not len(set(decks) -
                        {e.name for e in self.col.decks.all_names_and_ids()})
 
-        # dtype=object: the '-' placeholders are replaced by counts below, and
-        # pandas 3 infers a strict `str` dtype here that refuses an int.
-        res_df = pd.DataFrame('-', decks,
-                              ['added', 'updated', 'deleted', 'unchanged'],
-                              dtype=object)
+        result = {}
 
         for deck in self.profile['decks']:
             file_name = os.path.join(settings.ANKI_IMPORT_DIR, deck.file_name)
             assert os.path.exists(file_name)
 
             # Import the additions/changes
-            res_df.loc[deck.name, ['added', 'updated', 'unchanged']] = \
-                self.import_file(deck)
+            added, updated, unchanged = self.import_file(deck)
+            result[deck.name] = {'added': added, 'updated': updated,
+                                 'deleted': 0, 'unchanged': unchanged}
 
         # Export the current Anki note in file with below format
         # CC[7j9a$Y`<tab>Japanese Kanji<tab>漢字<tab>一<tab>one...
@@ -143,17 +141,19 @@ class AnkiProfile:
             out_path=anki_export_file, limit=100000,
             with_html=True, with_notetype=True, with_deck=True,
             with_tags=False, with_guid=True)
-        df_anki_export_all = self.read_anki_csv(anki_export_file, True)
-        assert not df_anki_export_all.duplicated().any()
+        anki_rows = self.read_anki_csv(anki_export_file, True)
+        assert len(anki_rows) == len(set(anki_rows))
 
         for deck in self.profile['decks']:
             # Remove notes deleted from the web
-            res_df.loc[deck.name, 'deleted'] = self.delete_missing_notes(
-                deck, df_anki_export_all)
+            result[deck.name]['deleted'] = self.delete_missing_notes(
+                deck, anki_rows)
 
-        return res_df
+        return result
 
     def sync_server(self, *, initial_sync):
+        from anki.sync_pb2 import SyncStatusResponse
+
         logger.info(f'{"Initial" if initial_sync else "Final"} sync')
         auth = self.col.sync_login(self.profile['user'],
                                    self.profile['password'], None)
@@ -184,8 +184,9 @@ class AnkiProfile:
     def sync(self):
         self.open_collection()
         self.sync_server(initial_sync=True)
-        res_df = self.apply_to_anki()
+        result = self.apply_to_anki()
         self.sync_server(initial_sync=False)
-        logger.info(res_df.to_string())
+        for deck, counts in result.items():
+            logger.info(f'{self.name} {deck}: {counts}')
 
-        return res_df
+        return result

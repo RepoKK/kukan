@@ -27,7 +27,6 @@ import os
 import tempfile
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
 from anki.collection import Collection
 from anki.sync_pb2 import SyncStatusResponse
 from django.core import mail
@@ -89,7 +88,7 @@ class AnkiProfileBasicsTest(TestCase):
         profile.close_collection()
         profile.col.close.assert_called_once_with()
 
-    @patch('kukan.anki_dj.Collection')
+    @patch('anki.collection.Collection')
     def test_open_collection_points_at_the_profile_directory(self,
                                                              collection_cls):
         with override_settings(ANKI_DB_DIR='/anki'):
@@ -110,23 +109,34 @@ class ReadAnkiCsvTest(TestCase):
         write_csv(self.path, WEB_HEADER,
                   [['Kakitori', '書き取り', 'word1'],
                    ['Kakitori', '書き取り', 'word2']])
-        df = AnkiProfile.read_anki_csv(self.path)
-        self.assertEqual(df.shape, (2, 3))
-        self.assertEqual(df.iloc[0].tolist(),
-                         ['Kakitori', '書き取り', 'word1'])
+        self.assertEqual(AnkiProfile.read_anki_csv(self.path),
+                         [('Kakitori', '書き取り', 'word1'),
+                          ('Kakitori', '書き取り', 'word2')])
 
     def test_reads_four_columns_with_guid(self):
         write_csv(self.path, EXPORT_HEADER,
                   [['guid1', 'Kakitori', '書き取り', 'word1']])
-        df = AnkiProfile.read_anki_csv(self.path, with_guid=True)
-        self.assertEqual(df.shape, (1, 4))
-        self.assertEqual(df.iloc[0, 0], 'guid1')
+        self.assertEqual(AnkiProfile.read_anki_csv(self.path, with_guid=True),
+                         [('guid1', 'Kakitori', '書き取り', 'word1')])
 
     def test_extra_columns_beyond_the_key_are_ignored(self):
         """Notes carry more fields; only the identifying ones are read."""
         write_csv(self.path, WEB_HEADER,
                   [['Kakitori', '書き取り', 'word1', 'extra', 'more']])
-        self.assertEqual(AnkiProfile.read_anki_csv(self.path).shape, (1, 3))
+        self.assertEqual(AnkiProfile.read_anki_csv(self.path),
+                         [('Kakitori', '書き取り', 'word1')])
+
+    def test_a_quoted_field_may_span_lines_and_contain_tabs(self):
+        write_csv(self.path, WEB_HEADER,
+                  [['Kakitori', '書き取り', '"a ""b""\n\tc"', '"x\n\ny"'],
+                   ['Kakitori', '書き取り', 'NA']])
+        self.assertEqual([row[2] for row in AnkiProfile.read_anki_csv(self.path)],
+                         ['a "b"\n\tc', 'NA'])
+
+    def test_a_very_long_note_is_read(self):
+        write_csv(self.path, WEB_HEADER,
+                  [['Kakitori', '書き取り', 'word1', 'x' * 200_000]])
+        self.assertEqual(len(AnkiProfile.read_anki_csv(self.path)), 1)
 
     def test_wrong_header_is_rejected(self):
         """Guards against importing a file written in a different format."""
@@ -164,10 +174,9 @@ class DeleteMissingNotesTest(TestCase):
         return path
 
     def anki_side(self, words_with_guid):
-        """What Anki currently holds, as the parsed export dataframe."""
-        rows = [[guid, self.deck.model, self.deck.name, w]
+        """What Anki currently holds, as the parsed export."""
+        return [(guid, self.deck.model, self.deck.name, w)
                 for guid, w in words_with_guid]
-        return pd.DataFrame(rows, columns=[0, 1, 2, 3])
 
     def run_delete(self, web_words, anki_words, max_delete_count=0):
         self.profile.max_delete_count = max_delete_count
@@ -232,10 +241,8 @@ class DeleteMissingNotesTest(TestCase):
         """Other decks appear in the same export and must be left alone."""
         self.profile.max_delete_count = 5
         self.write_web_side(['word1'])
-        other = pd.DataFrame(
-            [['g1', self.deck.model, self.deck.name, 'word1'],
-             ['g9', 'Yomi', '読み', 'other-deck-word']],
-            columns=[0, 1, 2, 3])
+        other = [('g1', self.deck.model, self.deck.name, 'word1'),
+                 ('g9', 'Yomi', '読み', 'other-deck-word')]
         self.profile.col.db.all.return_value = [['g1', 100], ['g9', 109]]
         with override_settings(ANKI_IMPORT_DIR=self.tmpdir.name):
             count = self.profile.delete_missing_notes(self.deck, other)
@@ -354,8 +361,7 @@ class SyncOrchestrationTest(TestCase):
                              side_effect=lambda *, initial_sync: calls.append(
                                  f'sync:{initial_sync}')), \
                 patch.object(AnkiProfile, 'apply_to_anki',
-                             side_effect=lambda: calls.append('apply')
-                             or pd.DataFrame()):
+                             side_effect=lambda: calls.append('apply') or {}):
             profile.sync()
 
         self.assertEqual(calls,
@@ -407,7 +413,7 @@ class ApplyToAnkiTest(TestCase):
             profile.col = None
 
     def counts(self, result, column):
-        return result[column].tolist()
+        return [result[deck.name][column] for deck in self.decks]
 
     def test_first_import_adds_every_note(self):
         result = self.apply()
@@ -442,9 +448,8 @@ class SyncAnkiSummaryEmailTest(TestCase):
     """The nightly summary: sent when something changed, silent otherwise."""
 
     def run_command(self, added):
-        result = pd.DataFrame(
-            [[added, 0, 0, 3]], ['諺'],
-            ['added', 'updated', 'deleted', 'unchanged'], dtype=object)
+        result = {'諺': {'added': added, 'updated': 0, 'deleted': 0,
+                        'unchanged': 3}}
         with tempfile.TemporaryDirectory() as import_dir, \
                 override_settings(ANKI_IMPORT_DIR=import_dir), \
                 patch('kukan.management.commands.sync_anki.Exporter'), \
@@ -455,6 +460,10 @@ class SyncAnkiSummaryEmailTest(TestCase):
         self.run_command(added=2)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['admin@example.com'])
+        html = mail.outbox[0].alternatives[0].content
+        for profile in ANKI_ACCOUNTS:
+            self.assertInHTML(f'<tr><th>{profile}</th><th>諺</th><td>2</td>'
+                              '<td>0</td><td>0</td><td>3</td></tr>', html)
 
     def test_nothing_is_mailed_when_nothing_changed(self):
         self.run_command(added=0)

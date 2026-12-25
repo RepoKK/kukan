@@ -1,15 +1,6 @@
 """Tests for the bustime scraper.
 
-`bustime/views.py` is the most dependency-exposed module in the project: it
-leans on pandas' `read_html`, numpy's NaN handling and pytz's `localize`, all
-against markup nobody here controls. Every one of those is due to move during
-the modernization:
-
-* pandas 3 changes `read_html` and removes positional `Series[0]` indexing,
-  which `get_time_to_next_hana` uses.
-* pytz is superseded by `zoneinfo`, and `localize()` has no zoneinfo
-  equivalent — that call has to be rewritten, not just re-imported.
-* numpy 2 tightened scalar conversion, which `np.isnan` and `int(minute)` feed.
+`bustime/views.py` reads two pages of tobus.jp, markup nobody here controls.
 
 The pages are recorded under `fixtures/Web/` as raw HTML rather than as pickled
 `requests.Response` objects (the older `FixWebKukan` style). A pickle carries
@@ -32,6 +23,9 @@ FIXTURE_DIR = os.path.join(os.path.dirname(__file__), 'fixtures', 'Web')
 
 # The stop/line/direction the site actually asks for, from BusTimeMain.
 SHINJUKU = ('新宿駅西口', '白６１', '練馬駅・練馬車庫前')
+
+# Departures on the recorded weekday timetable.
+WHOLE_DAY = 95
 
 
 def load_page(name):
@@ -90,6 +84,11 @@ class GetBusTimeTest(TestCase):
         late = self.get_times('2026-07-28 20:00:00')
         self.assertGreater(len(early), len(late))
 
+    def test_the_whole_day_matches_the_recorded_timetable(self):
+        times = self.get_times('2026-07-28 00:00:00')
+        self.assertEqual(len(times), WHOLE_DAY)
+        self.assertEqual(times, sorted(times))
+
     def test_after_last_bus_returns_empty(self):
         self.assertEqual(self.get_times('2026-07-28 23:59:00'), [])
 
@@ -135,7 +134,7 @@ class GetBusTimeTest(TestCase):
 
         `get_bus_time` compares the table header against an f-string that
         contains a literal U+00A0 between '】' and the line name, because that
-        is what tobus.jp emits (`&nbsp;`) and what pandas hands back.
+        is what tobus.jp emits (`&nbsp;`).
 
         The character is invisible in an editor. Reformatting that line,
         running a whitespace-normalising linter over it, or retyping it would
@@ -196,13 +195,10 @@ class GetRealtimeStatusTest(TestCase):
     def build_status_page(cell_text, in_first_column=False):
         """Minimal stand-in for the realtime page.
 
-        The view reads `pd.read_html(page)[2]`, so the document needs two
-        tables before the one that matters. Only used for the states the
-        recorded page cannot show (no bus, bus imminent).
+        Only used for the states the recorded page cannot show (no bus, bus
+        imminent).
         """
         position = 1 if in_first_column else 5
-        # Column 0 always carries a stop name so the table is never wholly
-        # empty: pandas drops empty tables, which would shift the [2] index.
         cells = ''.join(
             f'<td>{"花園町" if i == 0 else (cell_text if i == position else "")}'
             f'</td>' for i in range(15))
@@ -210,7 +206,7 @@ class GetRealtimeStatusTest(TestCase):
             f'<td>{"停留所" if i == 0 else ""}</td>' for i in range(15))
         filler = '<table><tr><td>x</td></tr></table>'
         return (f'<html><body>{filler}{filler}'
-                f'<table><tr>{cells}</tr>'
+                f'<table class="appListTbl"><tr>{cells}</tr>'
                 f'<tr>{blank_row}</tr>'
                 f'<tr>{blank_row}</tr></table>'
                 f'</body></html>').encode()

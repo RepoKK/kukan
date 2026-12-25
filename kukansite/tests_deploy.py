@@ -25,6 +25,8 @@ and presence.
 """
 import os
 import re
+import subprocess
+import sys
 
 from django.test import SimpleTestCase
 
@@ -237,7 +239,7 @@ class GunicornConfigTest(SimpleTestCase):
                         self.namespace['bind'])
 
     def test_a_single_worker(self):
-        """One writer for one SQLite file, and one resident Janome tokenizer.
+        """One writer for one SQLite file, and one copy of the application.
         Raising this needs a database that tolerates concurrent writers."""
         self.assertEqual(self.namespace['workers'], 1)
 
@@ -251,6 +253,22 @@ class GunicornConfigTest(SimpleTestCase):
 
     def test_proxy_headers_are_only_trusted_from_loopback(self):
         self.assertEqual(self.namespace['forwarded_allow_ips'], '127.0.0.1')
+
+
+class MemoryTest(SimpleTestCase):
+    """The server has 451 MB, and the web process keeps whatever it imports."""
+
+    def test_the_web_application_does_not_load_the_heavy_libraries(self):
+        script = (
+            'import sys, django; django.setup()\n'
+            'from django.urls import get_resolver; get_resolver().url_patterns\n'
+            "print([m for m in ('anki', 'pandas', 'numpy', 'dropbox')"
+            ' if m in sys.modules])')
+        result = subprocess.run(
+            [sys.executable, '-c', script], cwd=REPO_ROOT, check=True,
+            capture_output=True, text=True,
+            env={**os.environ, 'DJANGO_SETTINGS_MODULE': 'kukansite.settings.dev'})
+        self.assertEqual(result.stdout.strip(), '[]')
 
 
 class SqliteConcurrencyTest(SimpleTestCase):
@@ -363,13 +381,8 @@ class StagingParityTest(SimpleTestCase):
                     self.assertNotIn('sqlite', line.lower())
 
     def test_bytecode_is_compiled_one_file_at_a_time(self):
-        """UV_COMPILE_BYTECODE=1 uses every core, and janome cannot afford it.
-
-        Its dictionary is Python source: 113 MB, including a 5 MB literal in
-        sysdic/connections1.py that peaks at 865 MB resident to compile. Several
-        of those at once took the production box to swap, and uv's 60s-per-file
-        timeout fired. This is the fix, and it is a one-word regression.
-        """
+        """UV_COMPILE_BYTECODE=1 compiles on every core at once, which is memory
+        a small server does not have. The image does what the server does."""
         with open(os.path.join(REPO_ROOT, 'Containerfile'), encoding='utf-8') as f:
             containerfile = f.read()
         # Instructions only. The comments above the compileall step name the

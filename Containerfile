@@ -82,9 +82,7 @@ RUN dnf -y install --setopt=install_weak_deps=False --allowerasing \
 # uv, matching the version the project is developed against.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-# No UV_COMPILE_BYTECODE here — see the compileall step below, which does the
-# same job serially. uv compiles site-packages across all cores at once, and
-# janome cannot afford that.
+# No UV_COMPILE_BYTECODE here — see the compileall step below.
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
     UV_PROJECT_ENVIRONMENT=/opt/kukan/.venv \
     UV_LINK_MODE=copy \
@@ -99,20 +97,9 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY . .
 RUN uv sync --locked --no-dev
 
-# Bytecode, compiled ONE FILE AT A TIME. `-j 1` is the entire point of this
-# step existing as its own line rather than as UV_COMPILE_BYTECODE=1.
-#
-# janome ships its dictionary as Python source: 113 MB of it, including a
-# single 5 MB literal in sysdic/connections1.py. Measured, compiling that one
-# file peaks at 865 MB resident. uv compiles site-packages across every core
-# simultaneously, so on an 8-core box that is several gigabytes at once — which
-# is how the first real build of this image died, with uv's 60s-per-file
-# compile timeout firing on a machine that had gone to swap.
-#
-# Doing it here rather than leaving it to lazy import-time compilation is
-# deliberate: the alternative is that the first Tokenizer() in a fresh
-# container pays 3.4s and a ~950 MB transient spike, in-process, inside the
-# gunicorn worker. Warm, that same construction is 0.3s and +50 MB.
+# Bytecode, compiled one file at a time, as on the server: UV_COMPILE_BYTECODE
+# uses every core at once, and memory with it. Without this step the first start
+# compiles everything it imports.
 RUN /opt/kukan/.venv/bin/python -m compileall -q -j 1 \
         /opt/kukan/.venv/lib/python3.12/site-packages
 

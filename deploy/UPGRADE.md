@@ -332,24 +332,13 @@ SQLite for Django 6.1.
 
 **Compile the bytecode. One file at a time.**
 
-**This box has 451 MB of RAM and the step peaks near 900 MB**, so it runs mostly
-in swap and the live site will be very slow meanwhile. Test it in the parallel
-run first, or add memory to the server for the day of the upgrade.
-
 ```bash
 .venv/bin/python -m compileall -q -j 1 .venv/lib/python3.12/site-packages
 ```
 
-Several minutes. Both halves of that command matter:
-
-- **Do it at all**, because otherwise it happens lazily inside the gunicorn
-  worker at startup: a cold `Tokenizer()` costs 3.4s and a ~950 MB transient
-  spike, against 0.3s and +50 MB warm.
-- **`-j 1`**, because the constraint is memory. janome ships its dictionary as
-  Python source — 113 MB of it, with a single 5 MB literal in
-  `sysdic/connections1.py` that peaks at 865 MB resident to compile. Compiling
-  in parallel puts several of those in flight at once and takes the box to
-  swap. Never use `UV_COMPILE_BYTECODE=1` here.
+Without it the first start compiles everything it imports. `-j 1` because the
+box has 451 MB of RAM: never use `UV_COMPILE_BYTECODE=1` here, which compiles on
+every core at once.
 
 **Migrate and collect static:**
 
@@ -737,8 +726,7 @@ and otherwise from the last time it was.
 A gap that starts at the upgrade is the failure mode this whole document is
 most careful about.
 
-**Watch memory.** One gunicorn worker, four threads, and a resident janome
-tokenizer:
+**Watch memory.** One gunicorn worker with four threads, about 80 MB:
 
 ```bash
 systemctl status kukan | grep Memory
@@ -778,8 +766,7 @@ Once this upgrade has settled, a deploy is:
 cd /home/fred/kukan
 git pull && uv sync --locked
 
-# Only when uv sync actually installed something. Skipping it moves ~950 MB and
-# several seconds into the first request instead.
+# Only when uv sync actually installed something.
 .venv/bin/python -m compileall -q -j 1 .venv/lib/python3.12/site-packages
 
 set -a; . /etc/kukan/kukan.env; set +a

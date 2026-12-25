@@ -90,12 +90,9 @@ sudo systemctl reload kukan          # not `restart httpd` any more
 journalctl -u kukan -f
 ```
 
-**`compileall -j 1`, never `UV_COMPILE_BYTECODE=1`.** janome ships its
-dictionary as Python source; compiling `sysdic/connections1.py` alone peaks at
-865 MB resident. Compiling site-packages in parallel puts several of those in
-flight at once and takes the box to swap. Skipping it entirely is the other
-failure: a cold `Tokenizer()` costs 3.4s and ~950 MB inside the gunicorn worker
-at startup, against 0.3s and +50 MB warm.
+**Memory is the constraint: the server has 451 MB.** Do not import `anki` or `dropbox` at module
+level in anything the web application loads (`kukansite.tests_deploy.MemoryTest`), and compile
+bytecode with `compileall -j 1`, not `UV_COMPILE_BYTECODE=1`, which uses every core at once.
 
 **`ProxyPass /` must stay below every `Alias`**, each of which needs its own
 `ProxyPass <path> !`. mod_proxy takes the first matching rule, so an alias underneath the
@@ -103,8 +100,8 @@ catch-all is dead — and for `/.well-known` that means certbot's challenge gets
 Django, 404s, and renewal fails silently until the certificate expires.
 `kukansite/tests_deploy.py` asserts the ordering; the staging container proves it at runtime.
 
-**One worker, four threads.** One writer for one SQLite file, and one resident Janome
-`Tokenizer` (+50 MB). `DATABASES['OPTIONS']` therefore carries WAL, `busy_timeout` and
+**One worker, four threads.** One writer for one SQLite file, and one copy of the
+application in memory. `DATABASES['OPTIONS']` therefore carries WAL, `busy_timeout` and
 `transaction_mode=IMMEDIATE` — four threads on one file need all three.
 
 The staging container (`Containerfile`) runs `kukansite.settings.prod` against

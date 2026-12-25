@@ -1,17 +1,15 @@
 import datetime as dt
 import logging
-import math
 import re
 import urllib.request
-from io import StringIO
 from zoneinfo import ZoneInfo
 
-import pandas as pd
 import requests
 from django.contrib.auth.decorators import login_not_required
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views.generic import TemplateView
+from lxml import html
 
 logger = logging.getLogger(__name__)
 
@@ -21,18 +19,27 @@ logger = logging.getLogger(__name__)
 JST = ZoneInfo('Asia/Tokyo')
 
 
+def parse_page(content):
+    # The encoding is given because the pages start with blank lines, and lxml
+    # then misses the XML declaration that names it.
+    return html.fromstring(content, parser=html.HTMLParser(encoding='utf-8'))
+
+
+def row_texts(row):
+    return [cell.text_content().strip() for cell in row.xpath('./td | ./th')]
+
+
 def get_bus_time(url, station, line, direction):
-    page = urllib.request.urlopen(url).read().decode()
-    df_all = pd.read_html(StringIO(page))
+    content = urllib.request.urlopen(url).read()
+    page = content.decode()
     today_type = re.search('(..)ダイヤ</a>で運行しております。',
                            page)[1]
 
     list_times = []
 
-    for df in df_all:
-        header = {re.sub('\\.[0-9]+', '', str(c))
-                  for c in df.columns if c != '時'}
-        if header == {f'【{station}】 {line} {direction}行（{today_type}）'}:
+    for table in parse_page(content).iter('table'):
+        header, *rows = [row_texts(row) for row in table.iter('tr')] or [[]]
+        if header == ['時', f'【{station}】 {line} {direction}行（{today_type}）']:
 
             # now(tz), not now().replace(tzinfo=tz): the latter takes the
             # system-local wall clock and merely relabels it as JST. On a
@@ -41,22 +48,17 @@ def get_bus_time(url, station, line, direction):
             # JST clock, which is why this was invisible there.
             now = dt.datetime.now(JST)
 
-            df = (df.set_index('時')
-                  .dropna(axis='index', how='all')
-                  .dropna(axis='columns', how='all')
-                  .replace('[^0-9]', '', regex=True)
-                  .astype(float))
-
-            for r in df.iterrows():
-                hour = r[0]
-                for minute in r[1]:
-                    if math.isnan(minute):
+            for hour, *cells in filter(None, rows):
+                for cell in cells:
+                    # Some minutes carry a mark, and the rows are padded.
+                    minute = re.sub('[^0-9]', '', cell)
+                    if not minute:
                         continue
                     # The timetable is a JST wall clock, so the date it is
                     # combined with must be today *in Tokyo*, not the host's
                     # local date.
                     bus_time = dt.datetime.combine(
-                        now.date(), dt.time(hour, int(minute)), tzinfo=JST)
+                        now.date(), dt.time(int(hour), int(minute)), tzinfo=JST)
                     if bus_time > now:
                         list_times.append(bus_time)
     return list_times
@@ -75,18 +77,19 @@ def get_realtime_status():
     page = requests.get(
         url,
         headers={'Cache-Control': 'max-age=0'}
-    ).content.decode('UTF-8')
+    ).content
 
-    status = pd.read_html(StringIO(page))[2]
-    is_soon = status.iloc[0, 1] == '新宿駅西口行まもなく'
-    time_list = status.iloc[0].str.extract(r'新宿駅西口行([0-9]+)分待').dropna()
+    # One such table per direction, 新宿駅西口 first. Its top row alternates
+    # stops and the gaps between them; a bus is shown in the gap it is in.
+    table = parse_page(page).find_class('appListTbl')[0]
+    cells = row_texts(next(table.iter('tr')))
 
-    if is_soon:
+    if cells[1] == '新宿駅西口行まもなく':
         return 0, 0
-    try:
-        return int(time_list.iloc[0].name / 2), f'{int(time_list.iloc[0][0])}'
-    except IndexError:
-        return NO_REALTIME_INFO
+    for position, cell in enumerate(cells):
+        if wait := re.search(r'新宿駅西口行([0-9]+)分待', cell):
+            return position // 2, f'{int(wait[1])}'
+    return NO_REALTIME_INFO
 
 
 # bustime is a personal bus timetable with no user data, and is deliberately

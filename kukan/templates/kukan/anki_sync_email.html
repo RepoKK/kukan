@@ -1,0 +1,6 @@
+<table border="1">
+    <tr><th></th><th></th><th>added</th><th>updated</th><th>deleted</th><th>unchanged</th></tr>
+    {% for profile, decks in results.items %}{% for deck, counts in decks.items %}
+    <tr><th>{{ profile }}</th><th>{{ deck }}</th><td>{{ counts.added }}</td><td>{{ counts.updated }}</td><td>{{ counts.deleted }}</td><td>{{ counts.unchanged }}</td></tr>
+    {% endfor %}{% endfor %}
+</table>

@@ -92,7 +92,7 @@ box has 451 MB of RAM, so **do not run `dnf` or build the image on it**: on
 2026-12-25 `dnf install` alone exhausted the memory, three times, with the live
 site on the same machine. Build elsewhere and copy the image over (section 6).
 While serving, the container is one gunicorn worker plus an httpd, roughly
-300 MB resident.
+150 MB resident.
 
 ---
 
@@ -608,13 +608,8 @@ in `db/` next to the checkout, so both would use `/home/fred/db`.
 
 ## 13. When something fails
 
-**The build.** `~/build.log` has everything. The two failures seen before:
+**The build.** `~/build.log` has everything. The failure seen before:
 
-- `Bytecode timed out (60s) compiling .../janome/sysdic/connections1.py` —
-  janome ships its dictionary as Python source, including a 5 MB literal that
-  peaks at 865 MB resident to compile. The Containerfile compiles serially
-  (`compileall -j 1`) for exactly this reason. If you see this, something has
-  reintroduced `UV_COMPILE_BYTECODE=1`.
 - `Cannot define multiple Listeners on the same IP:port` — the stock
   `conf.d/ssl.conf` and the project vhost both claiming a port. The
   Containerfile removes the stock file rather than rewriting it.

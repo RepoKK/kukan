@@ -17,20 +17,10 @@ import os
 # Apache is supposed to be able to set.
 bind = os.environ.get('GUNICORN_BIND', '127.0.0.1:8000')
 
-# ONE worker, on purpose. Two reasons, both specific to this site:
-#
-#  1. SQLite. The database is a single file with one writer. A second worker
-#     process doubles the contention that WAL and busy_timeout exist to absorb,
-#     for a site whose traffic is one household.
-#  2. Janome. `kukan.jautils` constructs a `Tokenizer` at import time. Measured
-#     on Python 3.12: +50 MB RSS and 0.3s, paid per worker with no sharing.
-#     Without warm bytecode that same construction is 3.4s and a ~950 MB
-#     transient spike, because janome's dictionary is 113 MB of Python source —
-#     which is why the deploy recipe runs `compileall` and why a second worker
-#     would double the worst case rather than the typical one.
-#     That is what the (now deleted) utilskanji/janome_daemon.py existed to
-#     avoid back when Apache ran many mod_wsgi instances — see
-#     deploy/UPGRADE.md. At one worker it is not worth a second process.
+# ONE worker, on purpose. The database is a single SQLite file with one writer:
+# a second worker process doubles the contention that WAL and busy_timeout exist
+# to absorb, for a site whose traffic is one household. It would also be a second
+# copy of the application in memory, on a server with 451 MB.
 #
 # Concurrency comes from threads instead. Four is enough to keep a slow
 # request — an Anki export, a kanjipedia scrape — from blocking the whole site,
@@ -50,8 +40,7 @@ keepalive = 5
 
 # No max_requests. With a single worker, recycling it means a window where the
 # site has no worker at all, and there is no evidence of a leak to trade that
-# against. If RSS is seen to climb, add it then — the restart itself is cheap
-# (~0.3s of Janome, plus the Django import).
+# against. If RSS is seen to climb, add it then — the restart itself is cheap.
 
 # stdout/stderr, so journald owns the logs in production and `podman logs`
 # does in staging. Django's own file handler (settings.LOGGING) is unaffected.
