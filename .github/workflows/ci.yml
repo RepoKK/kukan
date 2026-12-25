@@ -74,6 +74,7 @@ jobs:
           # and --fail-level WARNING turns it into a build failure.
           DJANGO_SECRET_KEY: ci-only-throwaway-key-Xq7X-2vB9k-Lm4Zp8Rt6Ns3Wd5Yh1Gj0Fc-not-a-real-secret
           DJANGO_ALLOWED_HOSTS: kukanjiten.com
+          KUKAN_DB_PATH: /tmp/ci.sqlite3
           DROPBOX_TOKEN: ci
           TEMPMON_API_KEY: ci
           DJANGO_ADMINS: ''

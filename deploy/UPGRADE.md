@@ -42,15 +42,19 @@ database. It is where the expensive mistakes are cheap.
 | anki | 23.10.1 | 24.11 (ceiling — see below) |
 | PSNAWP | 1.3.3 | 3.0.3 |
 | Application process | inside httpd (mod_wsgi) | `kukan.service` (gunicorn) |
-| Restarting the app | `systemctl restart httpd` | `systemctl reload kukan` |
+| Restarting the app | `systemctl restart Apache.service` | `systemctl reload kukan` |
 | Concurrency | one request at a time | 1 worker × 4 threads |
-| App logs | httpd `error_log` | `journalctl -u kukan` |
+| App logs | `/home/fred/apache/error_log` | `journalctl -u kukan` |
 | Settings | `settings.py` + `settings_prod.py` | `kukansite.settings.prod` + `/etc/kukan/kukan.env` |
 | Dependencies | pip / requirements | `uv sync --locked` |
 | Frontend | Vue 2 + Buefy + axios + `node_modules/` | server-rendered HTML + HTMX + Alpine.js |
 
 **What does not change:** the hostname, the certificate, the database file, the
 URLs the site serves, and the temperature sensor's endpoint.
+
+The old site does not use the stock Apache service. It runs from
+`/home/fred/apache` under a unit of its own, `Apache.service`; `httpd.service` is
+installed but disabled. The upgrade stops the first and starts the second.
 
 Apache keeps :443, TLS, `/static` and `/.well-known`. It no longer loads
 Python; it proxies everything else to gunicorn on `127.0.0.1:8000`.
@@ -93,9 +97,9 @@ able to think about.
 ```bash
 ssh fred@kukanjiten.com
 
-systemctl is-active httpd
+systemctl is-active Apache.service httpd.service   # expect: active, inactive
 crontab -l
-ls -l /home/fred/kukan/db.sqlite3
+ls -l /home/fred/db/db.sqlite3
 df -h /home
 ```
 
@@ -208,7 +212,7 @@ Three things, all cheap, all annoying to be without.
 ssh fred@kukanjiten.com
 
 # 1. The database. `.backup` is consistent while the site serves; `cp` is not.
-sqlite3 /home/fred/kukan/db.sqlite3 \
+sqlite3 /home/fred/db/db.sqlite3 \
     ".backup /home/fred/kukan-preupgrade-$(date +%F).sqlite3"
 ls -lh /home/fred/kukan-preupgrade-*.sqlite3
 
@@ -216,8 +220,7 @@ ls -lh /home/fred/kukan-preupgrade-*.sqlite3
 crontab -l > /home/fred/crontab-preupgrade-$(date +%F).bak
 cat /home/fred/crontab-preupgrade-*.bak
 
-# 3. The Apache vhost.
-sudo cp /etc/httpd/conf.d/kukan.conf /home/fred/kukan.conf.mod_wsgi.bak
+# 3. Nothing to copy for Apache: the old setup stays whole in /home/fred/apache.
 ```
 
 Also confirm last night's Dropbox backup exists and is the size you expect.
@@ -267,6 +270,7 @@ Fill in:
 | `DJANGO_SECRET_KEY_FALLBACKS` | The old key, **for this deploy only** |
 | `DJANGO_ALLOWED_HOSTS` | `kukanjiten.com,www.kukanjiten.com` |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://kukanjiten.com,https://www.kukanjiten.com` |
+| `KUKAN_DB_PATH` | `/home/fred/db/db.sqlite3`. Not the `db.sqlite3` in the checkout, which is an empty file |
 | `DROPBOX_TOKEN` | From the old `settings_prod.py` |
 | `TEMPMON_API_KEY` | **From the old settings, unchanged.** See the warning below |
 | `DJANGO_ADMINS` | Who gets error reports and the Anki summary. The addresses in `ADMINS` in the old `settings_prod.py`; empty sends nothing |
@@ -355,8 +359,10 @@ export DJANGO_SETTINGS_MODULE=kukansite.settings.prod
 htmx, Alpine, Bulma, ECharts and the MDI webfont out of `static/vendor/`. If it
 is skipped, every page loads with no styling and no JavaScript.
 
-The site is still being served by mod_wsgi at this point. Nothing above has
-touched it.
+The site is still being served by mod_wsgi at this point, from the code it
+loaded at startup. The files under it have changed, though, so a restart of
+`Apache.service` now would load the new code and fail. Carry on to section 10
+without a long break, or go back with section 15.
 
 ---
 
@@ -399,11 +405,13 @@ This is the moment the live site changes.
 sudo install -o root -g root -m 0644 \
      /home/fred/kukan/deploy/kukanjiten-httpd.conf /etc/httpd/conf.d/kukan.conf
 sudo apachectl configtest        # must print "Syntax OK"
-sudo systemctl reload httpd      # reload, NOT restart
+sudo systemctl disable --now Apache.service && sudo systemctl enable --now httpd.service
+systemctl is-active Apache.service httpd.service   # expect: inactive, active
 ```
 
-**`reload`, not `restart`.** Reload finishes in-flight requests, and if the new
-config is bad it leaves the old one running rather than leaving the site down.
+Both want ports 80 and 443, so the old one has to stop first and the site is
+down for a few seconds. Do not run this unless `configtest` printed
+`Syntax OK`. If `httpd.service` does not start, go straight to section 15.
 
 Two things go wrong here, and both are already handled by the vhost in the
 repository — this is what to look for if you have edited it:
@@ -657,31 +665,24 @@ Leave the copied collection directory in place for a week.
 
 ## 15. Rollback
 
-**The vhost only** — if the site is broken but gunicorn is fine, or you simply
+**Back to the old stack** — if the site is broken but gunicorn is fine, or you simply
 want the old stack back immediately:
 
 ```bash
-sudo cp /home/fred/kukan.conf.mod_wsgi.bak /etc/httpd/conf.d/kukan.conf
-sudo apachectl configtest && sudo systemctl reload httpd
-sudo systemctl disable --now kukan.service
+cd /home/fred/kukan && git checkout pre-stage10       # the tag from section 4.4
+sudo systemctl disable --now httpd.service kukan.service
+sudo systemctl enable --now Apache.service
 ```
 
-Apache goes back to running the application in-process. This is the fast one:
-one file and a reload.
-
-**Plus the code**, if the old vhost cannot serve the new checkout:
-
-```bash
-cd /home/fred/kukan
-git checkout pre-stage10       # the tag from section 4.4
-```
+The old Apache runs the application in-process, so it needs the old code back
+before it starts.
 
 **Plus the database**, only if a migration did damage:
 
 ```bash
-sudo systemctl stop httpd
-cp /home/fred/kukan-preupgrade-*.sqlite3 /home/fred/kukan/db.sqlite3
-sudo systemctl start httpd
+sudo systemctl stop Apache.service
+cp /home/fred/kukan-preupgrade-*.sqlite3 /home/fred/db/db.sqlite3
+sudo systemctl start Apache.service
 ```
 
 **The crontab:**
@@ -717,7 +718,7 @@ morning for the first few days.
 **Check the sensor never stopped:**
 
 ```bash
-sqlite3 /home/fred/kukan/db.sqlite3 \
+sqlite3 /home/fred/db/db.sqlite3 \
   'select max(end_time) from tempmon_playsession'
 ```
 

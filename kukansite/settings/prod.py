@@ -29,7 +29,7 @@ that the nightly jobs see the same configuration the web process does.
 
 from kukansite.env import env, env_bool, env_int, env_list
 from kukansite.settings.base import *  # noqa: F403
-from kukansite.settings.base import LOGGING, SERVER_EMAIL
+from kukansite.settings.base import DATABASES, LOGGING, SERVER_EMAIL
 
 DEBUG = False
 
@@ -50,6 +50,10 @@ SECRET_KEY_FALLBACKS = env_list('DJANGO_SECRET_KEY_FALLBACKS', [])
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS')
 
 # Credentials for the nightly jobs and the sensor endpoint.
+# Required rather than defaulted. The live database is not in the checkout, and
+# SQLite creates a missing file: a wrong path is an empty site, not an error.
+DATABASES['default']['NAME'] = env('KUKAN_DB_PATH')
+
 DROPBOX_TOKEN = env('DROPBOX_TOKEN')
 TEMPMON_API_KEY = env('TEMPMON_API_KEY')
 
@@ -143,10 +147,9 @@ CRON_CFG = [
             'config-dir': f'{LETSENCRYPT_ROOT}/config',
             'work-dir': f'{LETSENCRYPT_ROOT}/work/',
             'logs-dir': f'{LETSENCRYPT_ROOT}/logs/',
-            # Was 'sudo systemctl restart Apache.service'. The unit is
-            # httpd.service on CentOS; the old name silently failed, so the
-            # renewed certificate was not picked up until something else
-            # restarted Apache.
+            # The old site runs from a unit of its own, Apache.service.
+            # The upgrade replaces it with the stock httpd.service, so this
+            # line is only right once that switch has been made.
             'post-hook': '"sudo systemctl restart httpd.service"',
         }
     },

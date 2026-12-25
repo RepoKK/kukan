@@ -80,7 +80,7 @@ that serves the site.
 
 | | |
 |---|---|
-| `/home/fred/kukan` | read once, to snapshot the database. Never written |
+| `/home/fred/kukan`, `/home/fred/db` | the database is read once, to snapshot it. Never written |
 | The live `db.sqlite3` | read via SQLite `.backup`, which is safe while the site is serving |
 | `/etc/httpd`, `/etc/kukan`, systemd | not touched at all |
 | Port 443, port 80 | not touched; the container publishes to loopback only |
@@ -88,7 +88,9 @@ that serves the site.
 | Dropbox, AnkiWeb, PSN, email | `deploy/staging.env` supplies fakes, so a job run by hand fails at login rather than reaching the real service |
 
 The one genuinely shared resource is the box itself — CPU, RAM and disk. The
-build is several minutes of CPU and about 2 GB of disk; do it at a quiet hour.
+box has 451 MB of RAM, so **do not run `dnf` or build the image on it**: on
+2026-12-25 `dnf install` alone exhausted the memory, three times, with the live
+site on the same machine. Build elsewhere and copy the image over (section 6).
 While serving, the container is one gunicorn worker plus an httpd, roughly
 300 MB resident.
 
@@ -117,7 +119,7 @@ CentOS.
 ## 4. Prepare the box (root, once)
 
 ```bash
-sudo dnf install -y podman git sqlite
+rpm -q podman git sqlite        # all already installed
 
 sudo useradd -m -s /bin/bash kukanstage
 
@@ -194,12 +196,16 @@ git status                      # must be clean
 
 ## 6. Build the image
 
+On a PC with podman, not on the server:
+
 ```bash
 cd ~/kukan
 podman build -t kukan-staging -f Containerfile . 2>&1 | tee ~/build.log
+podman save kukan-staging | gzip | ssh kukanstage@kukanjiten.com 'gunzip | podman load'
 ```
 
-Ten to twenty minutes, most of it `dnf` and `uv sync`. If it fails,
+The image is still CentOS Stream 9 with glibc 2.34, so the anki check below means
+the same thing wherever it was built. If the build fails,
 `~/build.log` has the whole transcript — keep it; the failing step and its
 output are the useful part.
 
@@ -236,7 +242,7 @@ a consistent copy while the site is serving; `cp` does not:
 
 ```bash
 # as fred
-sqlite3 /home/fred/kukan/db.sqlite3 ".backup /tmp/kukan-snapshot.sqlite3"
+sqlite3 /home/fred/db/db.sqlite3 ".backup /tmp/kukan-snapshot.sqlite3"
 
 # as root: hand it over
 sudo install -d -o kukanstage -g kukanstage -m 700 /home/kukanstage/kukan-data

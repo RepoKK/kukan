@@ -32,6 +32,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMPLETE_PROD_ENV = {
     'DJANGO_SECRET_KEY': 'a-secret-key-for-tests',
     'DJANGO_ALLOWED_HOSTS': 'kukanjiten.com,www.kukanjiten.com',
+    'KUKAN_DB_PATH': '/nonexistent/db.sqlite3',
     'DROPBOX_TOKEN': 'dbx',
     'TEMPMON_API_KEY': 'sensor',
     'ANKI_AYUMI_USER': 'a@x.com',
