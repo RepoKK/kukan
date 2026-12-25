@@ -65,15 +65,13 @@
 
 FROM quay.io/centos/centos:stream9
 
-# Python 3.12, matching .python-version. These two must not drift apart, or
-# staging stops being a rehearsal of production. Available from AppStream on
-# CentOS Stream 9 as of stage 5.
+# No Python here: uv installs its own, as it does on the server. AppStream's is
+# built against SQLite 3.34, which is too old for Django 6.1.
 #
 # --allowerasing: the base image ships curl-minimal, which conflicts with the
 # full curl package below (they both provide /usr/bin/curl). Without it dnf
 # just refuses the whole transaction; this lets it swap curl-minimal out.
 RUN dnf -y install --setopt=install_weak_deps=False --allowerasing \
-        python3.12 python3.12-devel \
         httpd mod_ssl \
         sqlite \
         gcc \
@@ -87,7 +85,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 # No UV_COMPILE_BYTECODE here — see the compileall step below, which does the
 # same job serially. uv compiles site-packages across all cores at once, and
 # janome cannot afford that.
-ENV UV_PYTHON=python3.12 \
+ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
     UV_PROJECT_ENVIRONMENT=/opt/kukan/.venv \
     UV_LINK_MODE=copy \
     PYTHONUNBUFFERED=1

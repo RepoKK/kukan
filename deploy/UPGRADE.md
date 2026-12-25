@@ -327,7 +327,14 @@ uv sync --locked
 `--locked` fails rather than re-resolving if `uv.lock` is stale, so a forgotten
 `uv lock` breaks the deploy instead of silently installing different versions.
 
+uv also downloads its own Python 3.12, because the system one has too old an
+SQLite for Django 6.1.
+
 **Compile the bytecode. One file at a time.**
+
+**This box has 451 MB of RAM and the step peaks near 900 MB**, so it runs mostly
+in swap and the live site will be very slow meanwhile. Test it in the parallel
+run first, or add memory to the server for the day of the upgrade.
 
 ```bash
 .venv/bin/python -m compileall -q -j 1 .venv/lib/python3.12/site-packages

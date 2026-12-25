@@ -96,6 +96,11 @@ ignore = [
 # existing workflow for no gain.
 "tempmon/tests.py" = ["E501", "SIM117", "B008", "SIM112"]
 
+[tool.uv]
+# uv's own Python, never the system's. It carries a current SQLite; CentOS Stream
+# 9 has 3.34, and Django 6.1 refuses to open a database with less than 3.37.
+python-preference = "only-managed"
+
 [tool.ruff.lint.isort]
 known-first-party = ["kukan", "kukansite", "bustime", "tempmon", "utils_django"]
 
