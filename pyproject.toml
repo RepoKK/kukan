@@ -10,9 +10,9 @@ requires-python = ">=3.12,<3.13"
 # how a refresh happens. The ones with bounds have a reason, given below.
 #
 dependencies = [
-    # Stage 6 walks 4.2 -> 5.0 -> 5.1 -> 5.2 -> 6.0, one minor per commit with
-    # the suite green at each, so a regression is attributable to one release.
-    "Django>=6.0,<6.1",
+    # One minor at a time. The floor is a security release: everything before
+    # 6.1.4 has a SQL injection in the `in` and `range` lookups.
+    "Django>=6.1.4,<6.2",
     # PINNED CEILING: anki 25.02+ ships manylinux_2_35 wheels and the prod host
     # (CentOS Stream 9) has glibc 2.34, so 24.11 is the highest usable version.
     # Do not bump without checking `ldd --version` on the box.

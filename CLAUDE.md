@@ -3,7 +3,7 @@
 Django site behind [kukanjiten.com](https://kukanjiten.com/) — Japanese kanji study material for
 the Kanken exam, plus an Anki sync pipeline and two bolted-on utilities (`bustime`, `tempmon`).
 Single self-hosted CentOS Stream 9 box, Apache in front of gunicorn, SQLite.
-Python 3.12, Django 6.0.
+Python 3.12, Django 6.1.
 
 ## Apps
 
@@ -23,7 +23,7 @@ ones, `uv.lock` pins the full transitive set and is committed — there is no `r
 ```bash
 uv sync                              # or `uv sync --locked` to fail on a stale lock
 uv run manage.py check
-uv run manage.py test                # 529 tests, ~14 s
+uv run manage.py test                # ~800 tests, ~10 s
 uv run manage.py test --shuffle      # randomised order; what CI runs
 uv run manage.py smoke_urls          # GETs every no-arg URL as a superuser
 uv run manage.py runserver
@@ -40,6 +40,9 @@ uv run ruff check .                  # and `--fix` to apply
 | `dev` | `manage.py` default | throwaway credentials, works with no env at all |
 | `test` | `manage.py test` (auto) | blocks outbound sockets, MD5 hasher |
 | `prod` | `wsgi.py` default | every secret required; raises if one is missing |
+
+`manage.py` never picks `prod` by itself. On the box, source `/etc/kukan/kukan.env` first (it
+names the module); `set_cron` writes the module it ran under into each crontab line.
 
 `prod` reads `/etc/kukan/kukan.env` (root:kukan 0640) — see `deploy/kukan.env.example`.
 For dev, put real values in an uncommitted `.env` and use `uv run --env-file .env manage.py …`.
