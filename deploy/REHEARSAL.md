@@ -282,8 +282,9 @@ your shell username. To get the list again:
 sqlite3 ~/kukan-data/db.sqlite3 'select username, is_superuser from auth_user'
 ```
 
-The entrypoint rechecks both on every start and refuses to serve if either is
-wrong, so a mistake here stops the container rather than exposing anything.
+On every start the entrypoint refuses to serve if a real PSN token is present, so
+a mistake here stops the container rather than exposing anything. It also deletes
+all sessions, so everyone has to log in again after a restart.
 `scrub_local_db` additionally requires `DEBUG` to be on and refuses to run
 against any path under `/home/fred/kukan`, `/srv/kukan` or `/var/www`. Those
 are backstops, not a plan. Never point it at the live file.

@@ -64,10 +64,9 @@ if sqlite3 "$DB" \
     exit 1
 fi
 
-if sqlite3 "$DB" "select count(*) from django_session" | grep -qv '^0$'; then
-    echo 'ERROR: the database contains live sessions; scrub it first.' >&2
-    exit 1
-fi
+# Cleared rather than refused: logging in to staging creates sessions too, and
+# they must not stop the container from starting again.
+sqlite3 "$DB" 'delete from django_session'
 
 echo '==> Applying migrations'
 "$VENV/python" manage.py migrate --no-input
