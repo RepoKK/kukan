@@ -20,9 +20,12 @@ Note the class docstring in the command says "Keep 90days of daily backup"
 while `daily_days_to_keep` is 45. The code is what runs, so 45 is what is
 asserted here; the comment is stale.
 """
+import bz2
 import datetime as dt
 import os
+import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -139,8 +142,6 @@ class TestBackupUpload(DbBackupTestBase):
         self.assertEqual(os.listdir(self.tmpdir.name), [])
 
     def test_uploaded_payload_is_bz2_compressed(self):
-        import bz2
-
         backup = self.make_backup()
         self.run_backup(backup, '2026-03-09 03:03:00')
         payload = self.dbx.files_upload.call_args_list[0].args[0]
@@ -158,6 +159,37 @@ class TestBackupUpload(DbBackupTestBase):
             with self.assertRaises(subprocess.CalledProcessError):
                 backup.backup_and_upload()
         self.dbx.files_upload.assert_not_called()
+
+
+class TestCommandLockInBackup(DbBackupTestBase):
+    """`backup_db` holds the command lock while it copies the database."""
+
+    def test_the_lock_is_cleared_in_the_copy_and_only_there(self):
+        live = Path(self.tmpdir.name) / 'live.sqlite3'
+        with closing(sqlite3.connect(live)) as conn, conn:
+            conn.execute('CREATE TABLE utils_django_managementcommandrun '
+                         '(id INTEGER, cmd_name TEXT)')
+            conn.execute("INSERT INTO utils_django_managementcommandrun "
+                         "VALUES (1, 'backup_db')")
+
+        def copy(cmd, **kwargs):
+            Path(cmd.split("'")[1]).write_bytes(live.read_bytes())
+
+        with override_settings(DB_BACKUP=self.tmpdir.name,
+                               DROPBOX_TOKEN='tok'), \
+                patch('kukan.management.commands.backup_db.subprocess.run',
+                      side_effect=copy):
+            DbBackup(live, 'DjangoDB', has_command_lock=True).backup_and_upload()
+
+        restored = Path(self.tmpdir.name) / 'restored.sqlite3'
+        restored.write_bytes(bz2.decompress(
+            self.dbx.files_upload.call_args_list[0].args[0]))
+        for path, expected in [(restored, 0), (live, 1)]:
+            with self.subTest(database=path.name), \
+                    closing(sqlite3.connect(path)) as conn:
+                self.assertEqual(conn.execute(
+                    'SELECT count(*) FROM utils_django_managementcommandrun'
+                ).fetchone()[0], expected)
 
 
 class TestDailyRetention(DbBackupTestBase):
@@ -267,5 +299,10 @@ class TestBackupCommand(DbBackupTestBase):
 
         base_dirs = [call.args[1] for call in db_backup_cls.call_args_list]
         self.assertEqual(base_dirs, ['DjangoDB', 'Anki/Ayumi', 'Anki/Fred'])
+        # Only the Django database has the lock table.
+        self.assertEqual(
+            [call.kwargs.get('has_command_lock', False)
+             for call in db_backup_cls.call_args_list],
+            [True, False, False])
         self.assertEqual(db_backup_cls.return_value
                          .backup_and_upload.call_count, 3)

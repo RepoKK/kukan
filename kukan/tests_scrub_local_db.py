@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from kukan.management.commands.scrub_local_db import CONFIRM_FLAG
 from tempmon.models import PsnApiKey
+from utils_django.models import ManagementCommandRun
 
 
 @override_settings(DEBUG=True)
@@ -126,6 +127,13 @@ class ScrubEffectsTest(TestCase):
     def test_sessions_are_deleted(self):
         self.scrub()
         self.assertEqual(Session.objects.count(), 0)
+
+    def test_a_command_lock_in_the_backup_is_cleared(self):
+        """backup_db holds the lock while it copies the database, so an older
+        backup contains it and every command in the copy refuses to run."""
+        ManagementCommandRun.objects.create(cmd_name='backup_db', cmd_pid=1)
+        self.scrub()
+        self.assertFalse(ManagementCommandRun.objects.exists())
 
     def test_reports_what_it_did(self):
         from io import StringIO

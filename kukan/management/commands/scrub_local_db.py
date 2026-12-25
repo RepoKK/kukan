@@ -24,6 +24,8 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
+from utils_django.models import ManagementCommandRun
+
 logger = logging.getLogger(__name__)
 
 CONFIRM_FLAG = '--yes-i-am-not-in-production'
@@ -60,6 +62,9 @@ class Command(BaseCommand):
             names = self.reset_passwords(options['password'])
             keys = self.blank_psn_token()
             sessions = self.truncate_sessions()
+            # Backups taken before the lock was cleared at source contain
+            # backup_db's own, which blocks every command in the copy.
+            ManagementCommandRun.objects.all().delete()
 
         self.stdout.write(self.style.SUCCESS(
             f'Scrubbed: {len(names)} password(s) reset to '

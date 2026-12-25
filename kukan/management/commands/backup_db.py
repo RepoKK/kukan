@@ -3,7 +3,9 @@ import datetime
 import logging
 import os
 import re
+import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 
 import dropbox
@@ -12,6 +14,7 @@ from django.db import connection
 from dropbox import exceptions, files
 
 from utils_django.management_command import FBaseCommand
+from utils_django.models import ManagementCommandRun
 
 logger = logging.getLogger(__name__)
 
@@ -22,13 +25,17 @@ logger = logging.getLogger(__name__)
 class DbBackup:
     daily_days_to_keep = 45
 
-    def __init__(self, db_path: Path, dbx_base_dir: str):
+    def __init__(self, db_path: Path, dbx_base_dir: str,
+                 has_command_lock: bool = False):
         """
         :param db_path: the full path of the DB file to back up
         :param dbx_base_dir: the directory under which to back up in Dropbox
+        :param has_command_lock: the DB holds the management command lock,
+            to be cleared in the backup
         """
         self.db_name = db_path
         self.dbx_base_dir = '/' + dbx_base_dir
+        self.has_command_lock = has_command_lock
         self.dbx_daily_folder = self.dbx_base_dir + '/daily'
         self.backup_date = None
         self.filename = None
@@ -54,11 +61,23 @@ class DbBackup:
         try:
             subprocess.run(os_cmd, shell=True, stdout=subprocess.PIPE,
                            check=True)
+            if self.has_command_lock:
+                self._clear_command_lock()
             tar_bz2_contents = bz2.compress(self.backup_path.read_bytes())
             self.compressed_backup.write_bytes(tar_bz2_contents)
         except subprocess.CalledProcessError as err:
             logger.error('Failed to backup database: %s', err.output)
             raise
+
+    def _clear_command_lock(self):
+        """
+        This command holds the lock while it takes the backup, so the copy
+        contains it. Left in, it would block every nightly job in a database
+        restored from that backup.
+        """
+        table = ManagementCommandRun._meta.db_table
+        with closing(sqlite3.connect(self.backup_path)) as conn, conn:
+            conn.execute(f'DELETE FROM {table}')
 
     def _upload_file_to_dropbox(self, source_file, destination_dir):
         logger.info(f'Upload file {source_file} to {destination_dir}')
@@ -112,7 +131,7 @@ class Command(FBaseCommand):
 
     def handle_cmd(self, *args, **options):
         DbBackup(Path(connection.settings_dict['NAME']),
-                 'DjangoDB').backup_and_upload()
+                 'DjangoDB', has_command_lock=True).backup_and_upload()
 
         anki_db_name = 'collection.anki2'
         for account, acc_details in settings.ANKI_ACCOUNTS.items():
