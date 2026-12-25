@@ -11,19 +11,27 @@ notes to remove and refuses if there are more than the caller allowed, logging
 instead. Its default is 0, meaning "never delete unless asked". Those branches
 get the most attention below.
 
-`anki` is pinned at 23.10.1 and cannot move past 24.11 on this host: 25.02+
-ships manylinux_2_35 wheels and CentOS Stream 9 has glibc 2.34. Everything here
-mocks `Collection`, so the tests describe the API surface that pin protects —
+`anki` is pinned at 24.11 and cannot move past it on this host: 25.02+ ships
+manylinux_2_35 wheels and CentOS Stream 9 has glibc 2.34. Most tests here mock
+`Collection`, so they describe the API surface that pin protects —
 `import_csv`, `export_note_csv`, `sync_login`, `sync_status`,
 `sync_collection`, `full_upload_or_download`, `remove_notes` and the raw
 `col.db.all` query.
+
+`ApplyToAnkiTest` is the exception: it drives `apply_to_anki` against a real
+collection in a temporary directory. With everything mocked, nothing ran that
+method at all, and a pandas 3 incompatibility that crashed every nightly sync
+went unnoticed. Only the two AnkiWeb calls either side of it stay mocked.
 """
 import os
 import tempfile
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+from anki.collection import Collection
 from anki.sync_pb2 import SyncStatusResponse
+from django.core import mail
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 
 from kukan.anki_dj import AnkiProfile
@@ -352,3 +360,102 @@ class SyncOrchestrationTest(TestCase):
 
         self.assertEqual(calls,
                          ['open', 'sync:True', 'apply', 'sync:False'])
+
+
+@override_settings(ANKI_ACCOUNTS=dict(ANKI_ACCOUNTS))
+class ApplyToAnkiTest(TestCase):
+    """Import and delete, against the real library and a real collection."""
+
+    def setUp(self):
+        tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(tmpdir.cleanup)
+        self.import_dir = os.path.join(tmpdir.name, 'import')
+        os.makedirs(self.import_dir)
+        os.makedirs(os.path.join(tmpdir.name, 'Fred'))
+
+        overrides = override_settings(ANKI_DB_DIR=tmpdir.name,
+                                      ANKI_IMPORT_DIR=self.import_dir)
+        overrides.enable()
+        self.addCleanup(overrides.disable)
+
+        self.decks = AnkiProfile('Fred').profile['decks']
+        col = Collection(os.path.join(tmpdir.name, 'Fred', 'collection.anki2'))
+        for deck in self.decks:
+            notetype = col.models.new(deck.model)
+            for field in ['Key', 'Text']:
+                col.models.add_field(notetype, col.models.new_field(field))
+            template = col.models.new_template('Card')
+            template['qfmt'], template['afmt'] = '{{Key}}', '{{Text}}'
+            col.models.add_template(notetype, template)
+            col.models.add(notetype)
+            col.decks.id(deck.name)
+            self.write_deck(deck, ['a', 'b', 'c'])
+        col.close()
+
+    def write_deck(self, deck, keys):
+        write_csv(os.path.join(self.import_dir, deck.file_name), WEB_HEADER,
+                  [[deck.model, deck.name, f'{deck.model}-{k}', f'text {k}']
+                   for k in keys])
+
+    def apply(self, max_delete_count=0):
+        profile = AnkiProfile('Fred', max_delete_count)
+        profile.open_collection()
+        try:
+            return profile.apply_to_anki()
+        finally:
+            profile.close_collection()
+            profile.col = None
+
+    def counts(self, result, column):
+        return result[column].tolist()
+
+    def test_first_import_adds_every_note(self):
+        result = self.apply()
+        self.assertEqual(self.counts(result, 'added'), [3, 3, 3, 3])
+        self.assertEqual(self.counts(result, 'deleted'), [0, 0, 0, 0])
+
+    def test_importing_the_same_files_again_changes_nothing(self):
+        self.apply()
+        result = self.apply()
+        self.assertEqual(self.counts(result, 'added'), [0, 0, 0, 0])
+        self.assertEqual(self.counts(result, 'updated'), [0, 0, 0, 0])
+        self.assertEqual(self.counts(result, 'unchanged'), [3, 3, 3, 3])
+
+    def test_a_note_gone_from_the_site_is_kept_when_deletion_is_not_allowed(self):
+        self.apply()
+        self.write_deck(self.decks[3], ['a', 'b'])
+        self.apply(max_delete_count=0)
+        # Still there, so it is reported as missing again.
+        self.assertEqual(self.counts(self.apply(), 'deleted'), [0, 0, 0, 1])
+
+    def test_a_note_gone_from_the_site_is_deleted_when_allowed(self):
+        self.apply()
+        self.write_deck(self.decks[3], ['a', 'b'])
+        self.assertEqual(self.counts(self.apply(max_delete_count=5), 'deleted'),
+                         [0, 0, 0, 1])
+        self.assertEqual(self.counts(self.apply(), 'deleted'), [0, 0, 0, 0])
+
+
+@override_settings(ANKI_ACCOUNTS=dict(ANKI_ACCOUNTS),
+                   ADMINS=['admin@example.com'])
+class SyncAnkiSummaryEmailTest(TestCase):
+    """The nightly summary: sent when something changed, silent otherwise."""
+
+    def run_command(self, added):
+        result = pd.DataFrame(
+            [[added, 0, 0, 3]], ['諺'],
+            ['added', 'updated', 'deleted', 'unchanged'], dtype=object)
+        with tempfile.TemporaryDirectory() as import_dir, \
+                override_settings(ANKI_IMPORT_DIR=import_dir), \
+                patch('kukan.management.commands.sync_anki.Exporter'), \
+                patch.object(AnkiProfile, 'sync', return_value=result):
+            call_command('sync_anki')
+
+    def test_changes_are_mailed_to_the_admins(self):
+        self.run_command(added=2)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['admin@example.com'])
+
+    def test_nothing_is_mailed_when_nothing_changed(self):
+        self.run_command(added=0)
+        self.assertEqual(mail.outbox, [])

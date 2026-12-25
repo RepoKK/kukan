@@ -121,8 +121,11 @@ class AnkiProfile:
         assert not len(set(decks) -
                        {e.name for e in self.col.decks.all_names_and_ids()})
 
+        # dtype=object: the '-' placeholders are replaced by counts below, and
+        # pandas 3 infers a strict `str` dtype here that refuses an int.
         res_df = pd.DataFrame('-', decks,
-                              ['added', 'updated', 'deleted', 'unchanged'])
+                              ['added', 'updated', 'deleted', 'unchanged'],
+                              dtype=object)
 
         for deck in self.profile['decks']:
             file_name = os.path.join(settings.ANKI_IMPORT_DIR, deck.file_name)
