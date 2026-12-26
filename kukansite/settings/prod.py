@@ -105,6 +105,8 @@ LOGGING['handlers']['mail_admins']['using'] = 'errors'
 # Django gives its own logger a second mail handler, which would use 'default'
 # and raise. Without it, those records reach the root handlers above.
 LOGGING['loggers']['django'] = {'handlers': []}
+# Robots ask for the bare IP address all day, and each one is an error to Django.
+LOGGING['loggers']['django.security.DisallowedHost'] = {'handlers': ['default_file'], 'propagate': False}
 
 # Security. The site is HTTPS-only behind Apache; without SSL redirect and
 # secure cookies the session cookie can be sent in clear on a first request.

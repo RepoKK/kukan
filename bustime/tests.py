@@ -361,6 +361,8 @@ class BusTimeMainViewTest(TestCase):
     kukan.tests_access_control."""
 
     def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.client = Client()
         self.page = load_page('timetable_shinjuku.html')
 
@@ -525,3 +527,50 @@ class RealtimeFragmentTest(TestCase):
 
     def test_the_fragment_is_not_a_whole_page(self):
         self.assertNotContains(self.get_fragment(self.FIRST), '<html')
+
+
+class TimetablePageTest(TestCase):
+    """The page is public, and tobus.jp may be slow or down."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def get_page(self, station='新宿駅西口', **urlopen):
+        with patch('bustime.views.urllib.request.urlopen', **urlopen) as self.urlopen:
+            return self.client.get(reverse('bustime:bustime_main'), {'station': station})
+
+    def test_tobus_down_is_said_and_remembered(self):
+        with self.assertLogs('bustime.views', 'WARNING') as logs:
+            self.assertContains(self.get_page(side_effect=TimeoutError), '時刻表を取得できません')
+        self.assertEqual(logs.records[0].levelname, 'WARNING')
+        self.assertContains(self.get_page(side_effect=TimeoutError), '時刻表を取得できません')
+        self.urlopen.assert_not_called()
+
+    def test_a_maintenance_page_is_not_a_crash(self):
+        with self.assertLogs('bustime.views', 'WARNING'):
+            response = self.get_page(return_value=io.BytesIO('<p>メンテナンス中</p>'.encode()))
+        self.assertContains(response, '時刻表を取得できません')
+
+    def test_visitors_share_one_request_with_a_time_limit(self):
+        content = load_page('timetable_shinjuku.html')
+        response = self.get_page(return_value=io.BytesIO(content))
+        self.assertNotContains(response, '時刻表を取得できません')
+        self.assertIn('timeout', self.urlopen.call_args.kwargs)
+        self.get_page()
+        self.urlopen.assert_not_called()
+        # The other stop has a page of its own.
+        self.get_page('花園町', return_value=io.BytesIO(content))
+        self.urlopen.assert_called_once()
+
+    def test_any_other_station_is_the_default(self):
+        self.assertContains(self.get_page('<b>どこか', side_effect=TimeoutError), '新宿駅西口')
+        self.assertFalse(self.get_page('<b>どこか').context['has_realtime'])
+
+    def test_missing_live_data_is_remembered(self):
+        url = reverse('bustime:get_time_to_next_hana')
+        with patch('bustime.live.get_buses', side_effect=live.NoLiveData) as get_buses, \
+                patch('bustime.schedule.refresh_if_due'):
+            self.client.get(url)
+            self.assertTrue(self.client.get(url).context['down'])
+        get_buses.assert_called_once()

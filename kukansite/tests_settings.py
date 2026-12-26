@@ -258,6 +258,24 @@ class ProdSettingsTest(SimpleTestCase):
             check=False)
         self.assertEqual(result.stdout.strip(), "['errors']", result.stderr)
 
+    def test_a_request_for_another_host_is_not_mailed(self):
+        script = textwrap.dedent("""
+            import logging
+            from django.conf import settings
+            from django.utils.log import AdminEmailHandler, configure_logging
+            configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+            logger = logging.getLogger('django.security.DisallowedHost')
+            print(logger.propagate, [type(handler).__name__ for handler in logger.handlers])
+        """)
+        result = subprocess.run(
+            [sys.executable, '-c', script],
+            env={'PATH': os.environ.get('PATH', ''), 'PYTHONPATH': REPO_ROOT,
+                 'DJANGO_SETTINGS_MODULE': 'kukansite.settings.prod',
+                 **COMPLETE_PROD_ENV},
+            capture_output=True, text=True, cwd=REPO_ROOT, timeout=120,
+            check=False)
+        self.assertEqual(result.stdout.strip(), "False ['TimedRotatingFileHandler']", result.stderr)
+
     def test_no_settings_prod_star_import_remains(self):
         """PSN_TOKEN was a vestigial setting that only the old settings.py
         defined. Its absence is a cheap proxy for the star-import being gone."""

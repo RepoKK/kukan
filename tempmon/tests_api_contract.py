@@ -23,6 +23,7 @@ The final point is the counter-intuitive one, and the reason these tests assert
 import json
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 
 from tempmon.models import PlaySession, PsGame
@@ -50,6 +51,8 @@ class TestAddTempPointContract(TestCase):
         # enforce_csrf_checks proves @csrf_exempt is doing the work: the sensor
         # has no way to obtain a token, so losing the exemption bricks it.
         self.client = Client(enforce_csrf_checks=True)
+        cache.clear()
+        self.addCleanup(cache.clear)
 
     def post(self, body):
         return self.client.post(
@@ -110,6 +113,25 @@ class TestAddTempPointContract(TestCase):
         self.assertEqual(json.loads(response.content),
                          {'result': 'Failure - wrong API_KEY'})
         self.assertEqual(PlaySession.objects.count(), 0)
+
+    @patch('tempmon.views.get_psn')
+    def test_the_key_stays_out_of_the_log(self, get_psn):
+        get_psn.return_value.get_current_game.return_value = -1
+        with self.assertLogs('tempmon.views', 'INFO') as logs:
+            self.post({'API_KEY': API_KEY, **FIRST_POINT})
+            self.post({'API_KEY': 'almost-the-key', **FIRST_POINT})
+            self.client.post(self.url, data=f'"{API_KEY}', content_type='application/json')
+        self.assertIn('21.9', str(logs.output))
+        self.assertNotIn(API_KEY, str(logs.output))
+        self.assertNotIn('almost-the-key', str(logs.output))
+
+    def test_refusals_are_mailed_at_most_once_an_hour(self):
+        """Errors are mailed, and anyone can send a wrong key or no JSON."""
+        with self.assertLogs('tempmon.views', 'WARNING') as logs:
+            for body in ['{"API_KEY": "wrong"}', 'not json', '[]', '{"API_KEY": null}', '{}']:
+                response = self.client.post(self.url, data=body, content_type='application/json')
+                self.assertEqual(response.status_code, 200)
+        self.assertEqual([record.levelname for record in logs.records], ['ERROR'] + ['WARNING'] * 4)
 
     def test_malformed_json_returns_200(self):
         response = self.client.post(

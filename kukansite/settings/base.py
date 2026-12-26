@@ -136,6 +136,20 @@ DATABASES = {
 # Password validation
 # https://docs.djangoproject.com/en/2.0/ref/settings/#auth-password-validators
 
+AUTHENTICATION_BACKENDS = [
+    'kukan.login_limit.LoginLimitBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+# Holds the failed logins per address. The default of 300 entries would let
+# somebody with many addresses push the others out.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'OPTIONS': {'MAX_ENTRIES': 5000},
+    },
+}
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation'

@@ -9,10 +9,12 @@ from django import forms
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.urls import reverse_lazy
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import DetailView, TemplateView, UpdateView
 
@@ -67,17 +69,29 @@ class PsnApiKeyForm(forms.ModelForm):
         return new_token
 
 
+def report_refusal(message):
+    """Errors are mailed, and anyone can cause these. One an hour is enough to
+    notice that the sensor itself is being refused."""
+    level = logging.ERROR if cache.add('tempmon:refusal-mailed', True, 60 * 60) else logging.WARNING
+    logger.log(level, message)
+
+
 @login_not_required
 @csrf_exempt
 def add_temp_point(request):
     try:
-        logger.info(f'New add_temp_point request, body: {request.body}')
         body = json.loads(request.body)
+        key = str(body.pop('API_KEY', ''))
+    except Exception:
+        report_refusal('Received tempmon data that is not a JSON object')
+        return JsonResponse({'result': 'Failure: not a JSON object'})
+    if not constant_time_compare(key, settings.TEMPMON_API_KEY):
+        report_refusal('Received tempmon data with wrong API_KEY')
+        return JsonResponse({'result': 'Failure - wrong API_KEY'})
 
-        if body.pop('API_KEY', None) != settings.TEMPMON_API_KEY:
-            logger.error('Received tempmon data with wrong API_KEY')
-            return JsonResponse({'result': 'Failure - wrong API_KEY'})
-
+    try:
+        # Only now: the key is out of the body, and must not be in the log.
+        logger.info(f'New add_temp_point request, body: {body}')
         pt = DataPoint(**body)
         # `get_psn()` always returns a client and `get_current_game()` never
         # raises, so a PSN problem costs the game attribution and nothing

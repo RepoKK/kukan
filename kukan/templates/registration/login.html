@@ -8,6 +8,9 @@
     <div class="container">
         <form method="post">
             {% csrf_token %}
+            {% for error in form.non_field_errors %}
+            <div class="notification is-danger is-light has-text-centered">{{ error }}</div>
+            {% endfor %}
             <nav class="level">
                 <div class="level-item">
                     <h1 class="title">ログイン</h1>

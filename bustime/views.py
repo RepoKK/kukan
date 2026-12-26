@@ -1,4 +1,5 @@
 import datetime as dt
+import logging
 import re
 import urllib.request
 from zoneinfo import ZoneInfo
@@ -19,7 +20,11 @@ JST = ZoneInfo('Asia/Tokyo')
 
 CACHE_KEY = 'bustime:buses'
 CACHE_SECONDS = 9
+TIMETABLE_SECONDS = 60
+TIMEOUT = 5  # seconds
 BAR_STOPS = 8
+
+logger = logging.getLogger(__name__)
 
 
 def epoch_ms(moment):
@@ -37,7 +42,7 @@ def row_texts(row):
 
 
 def get_bus_time(url, station, line, direction):
-    content = urllib.request.urlopen(url).read()
+    content = urllib.request.urlopen(url, timeout=TIMEOUT).read()
     page = content.decode()
     today_type = re.search('([^>]+)ダイヤ</a>で運行しております。',
                            page)[1]
@@ -71,6 +76,24 @@ def get_bus_time(url, station, line, direction):
     return list_times
 
 
+def get_timetable(*args):
+    """get_bus_time(), or None while tobus.jp cannot be read.
+
+    Anyone can open the page, and there are four threads for the whole site. So
+    a failure is remembered as well: visitors must not each wait for a timeout.
+    """
+    key = f'bustime:timetable:{args[1]}'
+    cached = cache.get(key)
+    if cached is None:
+        try:
+            cached = {'times': get_bus_time(*args)}
+        except Exception as e:
+            logger.warning(f'tobus.jp timetable unavailable: {e}')
+            cached = {'times': None}
+        cache.set(key, cached, TIMETABLE_SECONDS)
+    return cached['times']
+
+
 # bustime is a personal bus timetable with no user data, and is deliberately
 # reachable without logging in. LoginRequiredMiddleware denies by default, so
 # that has to be stated rather than assumed.
@@ -84,15 +107,15 @@ def get_time_to_next_hana(request):
     The short cache is for the sources: however many tabs are open, each is
     read at most once per poll interval.
     """
-    down = False
-    buses = cache.get(CACHE_KEY)
-    if buses is None:
+    cached = cache.get(CACHE_KEY)
+    if cached is None:
         try:
-            buses = live.get_buses()
-            cache.set(CACHE_KEY, buses, CACHE_SECONDS)
+            cached = live.get_buses(), False
         except live.NoLiveData:
-            buses, down = [], True
+            cached = [], True
+        cache.set(CACHE_KEY, cached, CACHE_SECONDS)
         schedule.refresh_if_due()
+    buses, down = cached
     bus = buses[0] if buses else None
     return render(request, 'bustime/_realtime.html', {
         'down': down,
@@ -113,8 +136,8 @@ class BusTimeMain(TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        stationMain = self.request.GET.get('station', '新宿駅西口')
-        from_shinjuku = stationMain == '新宿駅西口'
+        from_shinjuku = self.request.GET.get('station') != '花園町'
+        stationMain = '新宿駅西口' if from_shinjuku else '花園町'
         stationOther = '花園町' if from_shinjuku else '新宿駅西口'
 
         if from_shinjuku:
@@ -130,7 +153,9 @@ class BusTimeMain(TemplateView):
 
         line = '白６１'
         direction = '練馬駅・練馬車庫前' if from_shinjuku else '新宿駅西口'
-        context['list_times'] = get_bus_time(url, stationMain, line, direction)
+        times = get_timetable(url, stationMain, line, direction)
+        context['timetable_down'] = times is None
+        context['list_times'] = times or []
         # Epoch milliseconds for the Alpine countdown, which needs to compare
         # departures against the *browser's* clock -- a JST-formatted string
         # would be a wall-clock time in an unstated zone.

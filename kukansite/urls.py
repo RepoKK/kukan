@@ -23,13 +23,17 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_not_required
 from django.urls import include, path, re_path
 
+from kukan.login_limit import AdminLoginForm, LoginForm
+
+admin.site.login_form = AdminLoginForm
+
 urlpatterns = [
     path('bustime/', include('bustime.urls')),
     path('', include('kukan.urls')),
     # The login form obviously cannot require a login, and logout has to work
     # for a session that has already expired. LoginRequiredMiddleware denies by
     # default, so both are marked explicitly.
-    re_path(r'^login/$', login_not_required(auth_views.LoginView.as_view()),
+    re_path(r'^login/$', login_not_required(auth_views.LoginView.as_view(authentication_form=LoginForm)),
             name='login'),
     # POST-only from Django 5.0. next_page belongs on as_view(): the old form
     # passed it as a URLconf extra-kwargs dict, which LogoutView never read, so

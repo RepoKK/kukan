@@ -53,6 +53,10 @@ default; the entire public surface is the six `@login_not_required` markers (`ad
 `brunch.views.sync`, both bustime views, `LoginView`, `LogoutView`). This replaced opting in per view, which had
 silently failed twice — see `kukan/tests_access_control.py`.
 
+**Log an error only for something the owner must know.** Errors are mailed, so nothing an anonymous
+visitor can cause at will may be logged as one. Failed logins are limited per address, in
+`kukan/login_limit.py`.
+
 **`prod` has no fallbacks by design.** It replaced a `try: from settings_prod import * except
 ImportError: pass` sitting under a checked-in `DEBUG = True`, which meant any import error inside
 that file served full Django debug pages to the internet. If a variable is missing, the process

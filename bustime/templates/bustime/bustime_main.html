@@ -198,7 +198,7 @@
             </template>
             <template x-if="!upcoming.length">
                 <div class="hero-body">
-                    <div class="subtitle">本日運行終了</div>
+                    <div class="subtitle">{% if timetable_down %}時刻表を取得できません{% else %}本日運行終了{% endif %}</div>
                 </div>
             </template>
         </section>

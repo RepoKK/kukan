@@ -10,6 +10,8 @@ import kukan.jautils as jau
 
 logger = logging.getLogger(__name__)
 
+TIMEOUT = 10  # seconds
+
 
 class DefinitionWordBase(ABC):
     subclasses = {}
@@ -55,7 +57,7 @@ class DefinitionWordBase(ABC):
 
     def _get_page_from_link(self):
         logger.info(self.word_base_link + self.link)
-        page = requests.get(self.word_base_link + self.link)
+        page = requests.get(self.word_base_link + self.link, timeout=TIMEOUT)
         self.definition_page = html.fromstring(page.content.decode('utf-8'))
 
     def get_definition(self):
@@ -85,7 +87,7 @@ class DefinitionKanjipedia(DefinitionWordBase):
 
     def search_def(self):
         link = f'https://www.kanjipedia.jp/search?k={self.word}&wt=1&sk=perfect'
-        page = requests.get(link)
+        page = requests.get(link, timeout=TIMEOUT)
         logger.info(f'Search Kanjipedia: {link}')
 
         try:
@@ -137,7 +139,7 @@ class DefinitionGoo(DefinitionWordBase):
 
     def search_def(self):
         link = f'https://dictionary.goo.ne.jp/srch/jn/{self.word}/m1u/'
-        page = requests.get(link)
+        page = requests.get(link, timeout=TIMEOUT)
         logger.info(f'Search Goo: {link}')
 
         tree = html.fromstring(page.content)
