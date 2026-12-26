@@ -98,10 +98,11 @@ class RestaurantList(BrunchListView):
     ]
     table_data = TableData(Restaurant, [
         {'name': 'name', 'link': lambda obj: obj.get_absolute_url().rstrip('/')},
-        'place', 'store', 'genre', 'opening_hours', 'notes',
+        'place', 'store', 'genre',
         {'name': 'visit_count', 'label': '回数', 'type': 'numeric'},
         {'name': 'last_visit', 'label': '最終',
          'format': lambda date: TableData.FieldProps.format_date(date) if date else ''},
+        'opening_hours', 'notes',
     ])
 
     def get_queryset(self):

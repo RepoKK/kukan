@@ -219,7 +219,7 @@ class PagesTest(TestCase):
         response = self.client.get(reverse('brunch:visit_list'))
         self.assertEqual(response.context['long_text_columns'], [6])
         response = self.client.get(reverse('brunch:restaurant_list'))
-        self.assertEqual(response.context['long_text_columns'], [5, 6])
+        self.assertEqual(response.context['long_text_columns'], [7, 8])
 
     def test_recorded_text_is_escaped(self):
         response = self.client.get(reverse('brunch:visit_list'))
