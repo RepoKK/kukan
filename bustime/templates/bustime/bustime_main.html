@@ -117,11 +117,9 @@
 <main x-data="{
         times: JSON.parse(document.getElementById('bus-times').textContent),
         now: Date.now(),
-        live: { count: 0, after: 0, at: 0 },
+        updated: 0,
         init() { setInterval(() => this.now = Date.now(), 1000) },
-        get upcoming() { return this.times.filter(t => t > Math.max(this.now, this.live.after)) },
-        get second() { return this.live.count < 2 ? this.upcoming[1 - this.live.count] : undefined },
-        get rest() { return this.upcoming.slice(2 - this.live.count) },
+        get upcoming() { return this.times.filter(t => t > this.now) },
         clock(ms) { return new Date(ms).toTimeString().substring(0, 5) },
         countdown(ms) {
             const total = Math.max(0, Math.floor((ms - this.now) / 1000));
@@ -182,7 +180,7 @@
             under it. Vue's `v-if` left an HTML *comment*, which `:last-child`
             ignores, so the same markup spaced correctly before the port.
             {% endcomment %}
-            <template x-if="!live.count && upcoming.length">
+            <template x-if="upcoming.length">
                 <div class="hero-body">
                     <nav class="level is-mobile">
                         <div class="level-left">
@@ -201,7 +199,7 @@
                     </nav>
                 </div>
             </template>
-            <template x-if="!live.count && !upcoming.length">
+            <template x-if="!upcoming.length">
                 <div class="hero-body">
                     <div class="subtitle">本日運行終了</div>
                 </div>
@@ -209,20 +207,20 @@
         </section>
 
         <section class="hero has-background-light is-small">
-            <template x-if="second">
+            <template x-if="upcoming.length > 1">
                 <div class="hero-body">
                     <nav class="level is-mobile">
                         <div class="level-left">
                             <div class="level-item">
                                 <div class="block">
                                     <p>次発</p>
-                                    <p><span class="title is-4" x-text="clock(second)"></span></p>
+                                    <p><span class="title is-4" x-text="clock(upcoming[1])"></span></p>
                                 </div>
                             </div>
                         </div>
                         <div class="level-right">
                             <p class="level-item">後</p>
-                            <span class="title is-3 countdown" x-text="countdown(second)"></span>
+                            <span class="title is-3 countdown" x-text="countdown(upcoming[1])"></span>
                         </div>
                     </nav>
                 </div>
@@ -231,7 +229,7 @@
 
         <section class="section" style="padding-top: 1rem; padding-bottom: 1rem">
             <div class="columns is-multiline is-mobile">
-                <template x-for="t in rest" :key="t">
+                <template x-for="t in upcoming.slice(2)" :key="t">
                     <div class="column is-one-quarter" x-text="clock(t)"></div>
                 </template>
             </div>

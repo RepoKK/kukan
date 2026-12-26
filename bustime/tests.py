@@ -381,12 +381,13 @@ class RealtimeFragmentTest(TestCase):
 
     def test_two_buses(self):
         response = self.get_fragment(self.FIRST, self.SECOND, self.SECOND)
-        self.assertContains(response, 'ごろ', count=2)
+        self.assertContains(response, 'ごろ', count=1)
         self.assertContains(response, '定刻 12:50')
+        self.assertNotContains(response, '13:00')
         self.assertContains(response, '5分遅れ')
         self.assertContains(response, 'mdi-bus', count=2)
-        # Plain digits: the numbers are read by JavaScript.
-        self.assertContains(response, f"after: {int(at('13:00:00').timestamp() * 1000)},")
+        # Plain digits: the number is read by JavaScript.
+        self.assertContains(response, f"countdown({int(at('12:55:00').timestamp() * 1000)})")
 
     def test_only_the_next_bus_has_details(self):
         response = self.get_fragment(self.FIRST, self.SECOND)
@@ -398,7 +399,7 @@ class RealtimeFragmentTest(TestCase):
         cache.clear()
         response = self.get_fragment(self.SECOND)
         self.assertNotContains(response, 'is-near')
-        self.assertContains(response, 'あと3停')
+        self.assertContains(response, '3停前')
 
     def test_a_second_bus_beyond_the_bar_has_no_icon(self):
         far = live.Bus(11, at('13:11:21'), at('13:10:00'), at('12:52:21'))
@@ -418,9 +419,7 @@ class RealtimeFragmentTest(TestCase):
         self.assertNotContains(self.get_fragment(live.Bus(1, at('12:55:00'))), '定刻')
 
     def test_no_bus_shows_the_no_info_message(self):
-        response = self.get_fragment()
-        self.assertContains(response, '該当なし')
-        self.assertContains(response, 'count: 0, after: 0,')
+        self.assertContains(self.get_fragment(), '該当なし')
 
     def test_an_outage_says_so_rather_than_a_500(self):
         self.assertContains(self.get_fragment(side_effect=live.NoLiveData), 'リアルタイム情報を取得できません')

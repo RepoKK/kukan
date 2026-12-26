@@ -84,28 +84,25 @@ def get_time_to_next_hana(request):
     The short cache is for the sources: however many tabs are open, each is
     read at most once per poll interval.
     """
-    status = 'ok'
+    down = False
     buses = cache.get(CACHE_KEY)
     if buses is None:
         try:
             buses = live.get_buses()
             cache.set(CACHE_KEY, buses, CACHE_SECONDS)
         except live.NoLiveData:
-            buses, status = [], 'down'
-    shown = buses[:2]
+            buses, down = [], True
+    bus = buses[0] if buses else None
     return render(request, 'bustime/_realtime.html', {
-        'status': status,
-        'buses': [{'bus': bus,
-                   'arrives_ms': epoch_ms(bus.arrives),
-                   'passed_ms': epoch_ms(bus.passed_at) if bus.passed_at else None,
-                   # Middle of the gap the bus is in; the first bus is held at
-                   # the left end while it is still further away than the bar.
-                   'left': max(0, (BAR_STOPS - 0.5 - bus.stops_away) / (BAR_STOPS - 1) * 100),
-                   'on_bar': bus.stops_away < BAR_STOPS}
-                  for bus in shown],
+        'down': down,
+        'bus': bus,
+        'arrives_ms': bus and epoch_ms(bus.arrives),
+        'passed_ms': bus and bus.passed_at and epoch_ms(bus.passed_at),
         'bar_stops': [index / (BAR_STOPS - 1) * 100 for index in range(BAR_STOPS)],
-        # The timetable takes over after the last bus shown here.
-        'after_ms': epoch_ms(shown[-1].scheduled or shown[-1].arrives) if shown else 0,
+        # Each in the middle of the gap it is in. The first is held at the left
+        # end while it is still further away than the bar; the second waits.
+        'bar_buses': [max(0, (BAR_STOPS - 0.5 - shown.stops_away) / (BAR_STOPS - 1) * 100)
+                      for shown in buses[:2] if shown is bus or shown.stops_away < BAR_STOPS],
     })
 
 
