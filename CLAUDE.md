@@ -45,7 +45,7 @@ uv run ruff check .                  # and `--fix` to apply
 `manage.py` never picks `prod` by itself. On the box, source `/etc/kukan/kukan.env` first (it
 names the module); `set_cron` writes the module it ran under into each crontab line.
 
-`prod` reads `/etc/kukan/kukan.env` (root:kukan 0640) — see `deploy/kukan.env.example`.
+`prod` reads `/etc/kukan/kukan.env` (root:fred 0640) — see `deploy/kukan.env.example`.
 For dev, put real values in an uncommitted `.env` and use `uv run --env-file .env manage.py …`.
 
 **Every view requires a login unless it says otherwise.** `LoginRequiredMiddleware` denies by
@@ -79,17 +79,20 @@ and `deploy/UPGRADE.md` is the runbook.
 |---|---|
 | `deploy/kukan.service` | `/etc/systemd/system/kukan.service` |
 | `deploy/kukanjiten-httpd.conf` | `/etc/httpd/conf.d/kukan.conf` |
-| `deploy/kukan.env.example` | `/etc/kukan/kukan.env` (root:kukan 0640) |
+| `deploy/kukan.env.example` | `/etc/kukan/kukan.env` (root:fred 0640) |
 | `deploy/gunicorn.conf.py` | read in place from the checkout |
 
+The site runs from `/home/fred/kukan-app`, a release built on a PC; `/home/fred/kukan` is the old
+site, kept as the way back. A deploy never builds anything on the server:
+
 ```bash
-git pull && uv sync --locked
-.venv/bin/python -m compileall -q -j 1 .venv/lib/python3.12/site-packages
-.venv/bin/python manage.py migrate
-.venv/bin/python manage.py collectstatic --no-input
-sudo systemctl reload kukan          # not `restart httpd` any more
-journalctl -u kukan -f
+deploy/build-release.sh kukan-release.tar.gz                  # on the PC
+scp kukan-release.tar.gz fred@kukanjiten.com:
+ssh fred@kukanjiten.com bash kukan-app/deploy/live.sh update kukan-release.tar.gz
 ```
+
+`live.sh` never lets the new code open the live database while the old site runs: WAL's side files
+belong to the account that made them, and the two sites run under different ones.
 
 **Memory is the constraint: the server has 451 MB.** Do not import `anki` or `dropbox` at module
 level in anything the web application loads (`kukansite.tests_deploy.MemoryTest`), and compile

@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 CONFIRM_FLAG = '--yes-i-am-not-in-production'
 
 # Path fragments that indicate the live database. Deliberately broad.
-PROD_DB_MARKERS = ['/home/fred/kukan', '/srv/kukan', '/var/www']
+PROD_DB_MARKERS = ['/home/fred/db', '/home/fred/kukan', '/srv/kukan', '/var/www']
 
 DEV_PASSWORD = 'dev'
 

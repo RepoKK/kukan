@@ -286,7 +286,7 @@ On every start the entrypoint refuses to serve if a real PSN token is present, s
 a mistake here stops the container rather than exposing anything. It also deletes
 all sessions, so everyone has to log in again after a restart.
 `scrub_local_db` additionally requires `DEBUG` to be on and refuses to run
-against any path under `/home/fred/kukan`, `/srv/kukan` or `/var/www`. Those
+against any path under `/home/fred/db`, `/home/fred/kukan`, `/srv/kukan` or `/var/www`. Those
 are backstops, not a plan. Never point it at the live file.
 
 ---
@@ -601,9 +601,10 @@ What it is while it runs:
   the same; a second `sync_anki` edits the same AnkiWeb collections; and only one
   certbot may own the certificate.
 
-**Do not install a second checkout beside the live one** (`/home/fred/kukan-new`)
-instead. The settings put the Anki collections and the backup staging directory
-in `db/` next to the checkout, so both would use `/home/fred/db`.
+**Do not run the new code from a second folder beside the live one instead.** The
+settings put the Anki collections and the backup staging directory in `db/` next
+to the checkout, so both would use `/home/fred/db`. The upgrade does install to
+`/home/fred/kukan-app`, but only starts it once the old site has stopped.
 
 ---
 

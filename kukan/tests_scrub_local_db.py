@@ -56,12 +56,14 @@ class ScrubGuardsTest(TestCase):
         self.assertNothingChanged()
 
     def test_refuses_a_production_looking_database_path(self):
-        with override_settings(
-                DATABASES={'default': {
-                    'ENGINE': 'django.db.backends.sqlite3',
-                    'NAME': '/home/fred/kukan/db.sqlite3'}}), \
-                self.assertRaisesMessage(CommandError, 'production location'):
-            call_command('scrub_local_db', CONFIRM_FLAG)
+        for path in ['/home/fred/db/db.sqlite3', '/home/fred/kukan/db.sqlite3']:
+            with self.subTest(path=path), \
+                    override_settings(
+                        DATABASES={'default': {
+                            'ENGINE': 'django.db.backends.sqlite3',
+                            'NAME': path}}), \
+                    self.assertRaisesMessage(CommandError, 'production location'):
+                call_command('scrub_local_db', CONFIRM_FLAG)
         self.assertNothingChanged()
 
 

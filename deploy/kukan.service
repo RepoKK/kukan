@@ -34,12 +34,12 @@ StartLimitBurst=5
 Type=notify
 NotifyAccess=main
 
-# Same account that owns the checkout and the SQLite file today. The `kukan`
-# group is what /etc/kukan/kukan.env is readable by (root:kukan 0640).
+# Same account and group that own the SQLite file. Files SQLite creates beside
+# it get this group.
 User=fred
 Group=kukan
 
-WorkingDirectory=/home/fred/kukan
+WorkingDirectory=/home/fred/kukan-app
 
 # Every secret. prod.py raises ImproperlyConfigured and the process refuses to
 # start if one is missing, so a truncated env file fails here, loudly, instead
@@ -48,8 +48,8 @@ EnvironmentFile=/etc/kukan/kukan.env
 Environment=DJANGO_SETTINGS_MODULE=kukansite.settings.prod
 Environment=PYTHONUNBUFFERED=1
 
-ExecStart=/home/fred/kukan/.venv/bin/gunicorn \
-    --config /home/fred/kukan/deploy/gunicorn.conf.py \
+ExecStart=/home/fred/kukan-app/.venv/bin/gunicorn \
+    --config /home/fred/kukan-app/deploy/gunicorn.conf.py \
     kukansite.wsgi:application
 
 # Graceful reload: finishes in-flight requests, then re-execs the worker. This

@@ -12,5 +12,7 @@ logs/
 *sqlite*
 venv/
 .venv/
+# Python itself, inside a release built by deploy/build-release.sh.
+/.python/
 .coverage
 htmlcov/

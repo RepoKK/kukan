@@ -1,7 +1,7 @@
 # Upgrading the live site
 
-The real thing, on kukanjiten.com. Merge to `master`, deploy from `master`,
-verify, and know how to get back.
+The real thing, on kukanjiten.com. Merge to `master`, build a release from
+it, switch, verify, and know how to get back.
 
 **This document is self-contained.** Everything you need is here.
 
@@ -14,22 +14,19 @@ database. It is where the expensive mistakes are cheap.
 ## Contents
 
 1. [What changes](#1-what-changes)
-2. [The four things with no undo](#2-the-four-things-with-no-undo)
+2. [What to be careful about](#2-what-to-be-careful-about)
 3. [Before you begin](#3-before-you-begin)
 4. [Merge to master on GitHub](#4-merge-to-master-on-github)
 5. [Back up](#5-back-up)
-6. [Stop cron](#6-stop-cron)
-7. [Install the environment file](#7-install-the-environment-file)
-8. [Deploy the code](#8-deploy-the-code)
-9. [Install the systemd unit](#9-install-the-systemd-unit)
-10. [Swap the Apache vhost](#10-swap-the-apache-vhost)
-11. [Verify from outside](#11-verify-from-outside)
-12. [Verify in a browser](#12-verify-in-a-browser)
-13. [Restore cron](#13-restore-cron)
-14. [The first Anki sync](#14-the-first-anki-sync)
-15. [Rollback](#15-rollback)
-16. [The week after](#16-the-week-after)
-17. [Routine deploys from here on](#17-routine-deploys-from-here-on)
+6. [Build and copy the release](#6-build-and-copy-the-release)
+7. [Install it beside the old site](#7-install-it-beside-the-old-site)
+8. [Switch](#8-switch)
+9. [Verify from outside](#9-verify-from-outside)
+10. [Verify in a browser](#10-verify-in-a-browser)
+11. [The first Anki sync](#11-the-first-anki-sync)
+12. [Going back](#12-going-back)
+13. [The week after](#13-the-week-after)
+14. [Routine deploys from here on](#14-routine-deploys-from-here-on)
 
 ---
 
@@ -46,11 +43,18 @@ database. It is where the expensive mistakes are cheap.
 | Concurrency | one request at a time | 1 worker × 4 threads |
 | App logs | `/home/fred/apache/error_log` | `journalctl -u kukan` |
 | Settings | `settings.py` + `settings_prod.py` | `kukansite.settings.prod` + `/etc/kukan/kukan.env` |
-| Dependencies | pip / requirements | `uv sync --locked` |
+| Folder | `/home/fred/kukan` | `/home/fred/kukan-app` |
+| Dependencies | installed on the server with pip | part of a release built on a PC |
 | Frontend | Vue 2 + Buefy + axios + `node_modules/` | server-rendered HTML + HTMX + Alpine.js |
 
 **What does not change:** the hostname, the certificate, the database file, the
-URLs the site serves, and the temperature sensor's endpoint.
+URLs the site serves, and the temperature sensor's endpoint. Nobody is logged
+out. Logging in once on the new site does end that person's other sessions,
+because the new Django stores the password with a stronger hash.
+
+**The old site stays where it is, untouched.** The new one is installed beside it
+and both use `/home/fred/db`, one after the other, never at the same time. The
+database only gains tables, so the old code can still use it afterwards.
 
 The old site does not use the stock Apache service. It runs from
 `/home/fred/apache` under a unit of its own, `Apache.service`; `httpd.service` is
@@ -61,62 +65,42 @@ Python; it proxies everything else to gunicorn on `127.0.0.1:8000`.
 
 ---
 
-## 2. The four things with no undo
+## 2. What to be careful about
 
-Everything else in this document is `git revert` plus a redeploy. These four
-are not:
+**1. The new code must not open the live database while the old site runs.** It
+turns on SQLite's WAL mode. The side files that mode creates belong to whichever
+account made them, and the old site (`apache`) and the new one (`fred`) would
+lock each other out, sensor readings included. `deploy/live.sh` keeps to this;
+do not run `manage.py` from `kukan-app` by hand before the switch.
 
-**1. `set_cron --exec` replaces the entire crontab.** Via stdin, with no merge.
-Anything in that crontab which did not come from the project is gone. Section 6
-takes a backup first; do not skip it.
+**2. The crontab is replaced.** `live.sh switch` saves the old one in
+`/home/fred/kukan-before/crontab` first, and `live.sh back` restores it.
 
-**2. The `DJANGO_SECRET_KEY` rotation.** The key that was in git history is
-burned and must be replaced. Rotating it invalidates every session unless the
-old key is listed in `DJANGO_SECRET_KEY_FALLBACKS` for one deploy. Section 7.
-
-**3. The Apache vhost.** Keep the old file. Section 10 saves it; section 15
-puts it back.
-
-**4. The first `sync_anki` after this upgrade.** It can delete notes, and this
-release changes the content of a field on kanji notes, so it will want to
-update many of them. Section 14 is the whole reason cron stays off for a cycle.
+**3. The first `sync_anki` after this upgrade has no undo.** It can delete notes,
+and this release changes the content of a field on kanji notes, so it will want
+to update many of them. Section 11 is the reason that job stays off until then.
 
 ---
 
 ## 3. Before you begin
 
-**Have a second SSH session open**, with the rollback commands from section 15
-already typed into it. If the vhost swap goes wrong, you want to paste, not
-compose.
+**Pick a morning.** The sensor mostly posts in the evening, and its readings are
+lost while the site is down. The switch takes the site down while the database is
+copied and migrated and the new process starts.
 
-**Pick a quiet hour.** Nothing here is fast except the parts you want to be
-able to think about.
+**Have `fred`'s password ready** for the one `sudo` in section 7.
+Everything else runs without a password, because `fred` may use `systemctl`.
 
-**Confirm what is running now**, so you can tell afterwards what changed:
+**Confirm what is running now:**
 
 ```bash
 ssh fred@kukanjiten.com
 
 systemctl is-active Apache.service httpd.service   # expect: active, inactive
-crontab -l
+crontab -l                                         # expect: three entries
 ls -l /home/fred/db/db.sqlite3
-df -h /home
-```
-
-**Confirm the prerequisites for gunicorn:**
-
-```bash
-httpd -M | grep -E 'proxy_module|proxy_http_module|headers_module|ssl_module'
-```
-
-All four must be present. They are enabled by default on CentOS Stream 9, but
-check rather than assume — a missing `proxy_http_module` makes section 10 fail
-with the site already swapped.
-
-**Confirm `uv` is installed:**
-
-```bash
-which uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+df -h /home                                        # 2 GB free is plenty
+httpd -M | grep -E 'proxy_module|proxy_http_module|headers_module|ssl_module'   # expect four
 ```
 
 ---
@@ -206,228 +190,118 @@ the next scan.
 
 ## 5. Back up
 
-Three things, all cheap, all annoying to be without.
+The database and the Anki collections go to Dropbox every night; check that last
+night's are there. Nothing else on the server is backed up, so also copy these to
+a PC, from the PC. They contain passwords: keep them off GitHub.
+
+```bash
+S=fred@kukanjiten.com
+for d in letsencrypt kukan db apache pyenv3.11 Python-3.11.6; do
+    ssh $S "nice tar -C /home/fred --exclude='*.sock' -cf - $d" | gzip > $d.tar.gz
+done
+ssh $S 'crontab -l' > crontab.txt
+ssh $S 'cat /usr/lib/systemd/system/Apache.service' > Apache.service
+```
+
+`tar` copies the live database while it is in use, so do not restore from that
+copy. `live.sh switch` takes a proper one, after the old site has stopped, and
+leaves it in `/home/fred/kukan-before/`.
+
+`pyenv3.11` and `Python-3.11.6` are both needed: `mod_wsgi` is compiled against
+that Python, which was built in place.
+
+---
+
+## 6. Build and copy the release
+
+On a PC with podman, from a clean checkout of `master`, with the staging image of
+`deploy/REHEARSAL.md` present:
+
+```bash
+deploy/build-release.sh kukan-release.tar.gz
+scp kukan-release.tar.gz fred@kukanjiten.com:
+```
+
+That is the code, its own Python 3.12 (the system one has too old an SQLite for
+Django 6.1), every dependency at its locked version, compiled bytecode and the
+static files. **Nothing is installed or compiled on the server**, whose 451 MB
+of RAM are not enough for it.
+
+---
+
+## 7. Install it beside the old site
+
+None of this affects the running site.
 
 ```bash
 ssh fred@kukanjiten.com
 
-# 1. The database. `.backup` is consistent while the site serves; `cp` is not.
-sqlite3 /home/fred/db/db.sqlite3 \
-    ".backup /home/fred/kukan-preupgrade-$(date +%F).sqlite3"
-ls -lh /home/fred/kukan-preupgrade-*.sqlite3
+tar -xzf kukan-release.tar.gz          # creates ~/kukan-app
+cat kukan-app/RELEASE                  # the commit you built
 
-# 2. The crontab. set_cron --exec will replace it wholesale.
-crontab -l > /home/fred/crontab-preupgrade-$(date +%F).bak
-cat /home/fred/crontab-preupgrade-*.bak
+# Carries every secret over from the old settings; prints names, not values.
+~/pyenv3.11/bin/python kukan-app/deploy/make_env.py ~/kukan ~/kukan.env
 
-# 3. Nothing to copy for Apache: the old setup stays whole in /home/fred/apache.
+# The only step that needs root. Must end with "Syntax OK" and "Root setup done".
+sudo bash kukan-app/deploy/root-setup.sh
+
+# Runs the new site on a copy of the database, on another port.
+bash kukan-app/deploy/live.sh check
 ```
 
-Also confirm last night's Dropbox backup exists and is the size you expect.
-That is the copy that survives the box itself.
-
----
-
-## 6. Stop cron
-
-Nothing should fire mid-upgrade, and `sync_anki` must not fire at all until
-section 14.
-
-```bash
-crontab -r          # the backup from section 5 is how you get this back
-crontab -l          # expect: "no crontab for fred"
-```
-
----
-
-## 7. Install the environment file
-
-`kukansite/settings/prod.py` requires every variable and raises
-`ImproperlyConfigured` if one is missing — the process refuses to start rather
-than serving a debug page to the internet, which is what the arrangement it
-replaced did.
-
-The file is readable by the `kukan` group, and cron runs as `fred`, so `fred`
-has to be in it. Log out and back in afterwards for that to take effect:
-
-```bash
-getent group kukan || sudo groupadd kukan
-sudo usermod -aG kukan fred
-```
-
-```bash
-sudo install -d -o root -g kukan -m 0750 /etc/kukan
-sudo install -o root -g kukan -m 0640 \
-     /home/fred/kukan/deploy/kukan.env.example /etc/kukan/kukan.env
-sudo -e /etc/kukan/kukan.env
-```
-
-Fill in:
+`kukansite/settings/prod.py` refuses to load when a variable is missing, rather
+than serving a debug page to the internet. What ends up in `/etc/kukan/kukan.env`:
 
 | Variable | |
 |---|---|
-| `DJANGO_SECRET_KEY` | **New.** Generate it, see below |
-| `DJANGO_SECRET_KEY_FALLBACKS` | The old key, **for this deploy only** |
-| `DJANGO_ALLOWED_HOSTS` | `kukanjiten.com,www.kukanjiten.com` |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://kukanjiten.com,https://www.kukanjiten.com` |
-| `KUKAN_DB_PATH` | `/home/fred/db/db.sqlite3`. Not the `db.sqlite3` in the checkout, which is an empty file |
-| `DROPBOX_TOKEN` | From the old `settings_prod.py` |
-| `TEMPMON_API_KEY` | **From the old settings, unchanged.** See the warning below |
-| `BRUNCH_SYNC_KEY` | **New.** Any long random string. The PC that sends the restaurant data keeps the same one in `~/.kukan/brunch_sync_key` |
-| `DJANGO_ADMINS` | Who gets error reports and the Anki summary. The addresses in `ADMINS` in the old `settings_prod.py`; empty sends nothing |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DJANGO_SERVER_EMAIL` | Optional. Copy whichever of these the old `settings_prod.py` sets (`DJANGO_SERVER_EMAIL` is its `SERVER_EMAIL`); the default is a mail server on this machine |
-| `ANKI_*_USER` / `ANKI_*_PASSWORD` | Three accounts: ayumi, fred, test2 |
+| `DJANGO_SECRET_KEY` | The old one. It was never in git, unlike the development key, so sessions stay valid |
+| `DJANGO_SECRET_KEY_FALLBACKS` | Empty. For a later change of the key |
+| `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS` | `kukanjiten.com` and `www.kukanjiten.com` |
+| `KUKAN_DB_PATH` | `/home/fred/db/db.sqlite3` |
+| `DROPBOX_TOKEN`, `ANKI_*_USER`, `ANKI_*_PASSWORD` | The old ones |
+| `TEMPMON_API_KEY` | The old one. See the warning below |
+| `BRUNCH_SYNC_KEY` | **New**, generated. The PC that sends the restaurant data needs the same one in `~/.kukan/brunch_sync_key` |
+| `DJANGO_ADMINS`, `DJANGO_SERVER_EMAIL` | Who gets error reports and the Anki summary, and the sender. The old `ADMINS` and `SERVER_EMAIL` |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS` | Only if the old settings had them; the default is the mail server on this machine |
 | `LETSENCRYPT_ROOT` | `/home/fred/letsencrypt` |
-| `KUKAN_WEBROOT` | `/home/fred/kukan/` |
-
-Generate the new secret key:
-
-```bash
-python3 -c 'from django.core.management.utils import get_random_secret_key as k; print(k())'
-```
+| `KUKAN_WEBROOT` | `/home/fred/kukan-app/` |
 
 > **`TEMPMON_API_KEY` is a hardware contract.** The temperature sensor puts it
 > in the JSON body as `API_KEY`. Its firmware is not in this repository and has
-> **no retry buffer**, so any reading it fails to deliver is lost forever.
-> Copy the existing value exactly. Only ever change it in step with reflashing
-> the device.
+> **no retry buffer**, so any reading it fails to deliver is lost forever. Only
+> ever change it in step with reflashing the device.
 
-The file syntax is plain `KEY=value` with no quoting and no expansion, so that
-systemd's `EnvironmentFile`, `set -a; . file; set +a`, and the cron prefix all
-read it identically. Do not add shell constructs.
-
-**About the fallback key.** Listing the old key in
-`DJANGO_SECRET_KEY_FALLBACKS` keeps sessions signed with it valid, so nobody is
-logged out by the rotation. Empty it on the next deploy — leaving it there
-means the burned key still works.
-
-Check it loads before anything depends on it:
-
-```bash
-sudo -u fred bash -c 'set -a; . /etc/kukan/kukan.env; set +a; \
-    cd /home/fred/kukan && .venv/bin/python manage.py check \
-    --settings=kukansite.settings.prod'
-```
-
-That will fail until section 8 has built the virtualenv; run it again after.
+To edit the file later, note that sh and systemd both read it: a value with
+anything but plain characters goes in single quotes. Then
+`sudo systemctl restart kukan`; a `reload` does not read it again.
 
 ---
 
-## 8. Deploy the code
-
-```bash
-cd /home/fred/kukan
-git fetch origin
-git checkout master
-git pull
-git log --oneline -1        # confirm you have the merge from section 4
-
-uv sync --locked
-```
-
-`--locked` fails rather than re-resolving if `uv.lock` is stale, so a forgotten
-`uv lock` breaks the deploy instead of silently installing different versions.
-
-uv also downloads its own Python 3.12, because the system one has too old an
-SQLite for Django 6.1.
-
-**Compile the bytecode. One file at a time.**
-
-```bash
-.venv/bin/python -m compileall -q -j 1 .venv/lib/python3.12/site-packages
-```
-
-Without it the first start compiles everything it imports. `-j 1` because the
-box has 451 MB of RAM: never use `UV_COMPILE_BYTECODE=1` here, which compiles on
-every core at once.
-
-**Migrate and collect static:**
-
-```bash
-set -a; . /etc/kukan/kukan.env; set +a
-export DJANGO_SETTINGS_MODULE=kukansite.settings.prod
-
-.venv/bin/python manage.py check --deploy
-.venv/bin/python manage.py migrate
-.venv/bin/python manage.py collectstatic --no-input
-```
-
-`collectstatic` matters more than usual this time: the frontend now serves
-htmx, Alpine, Bulma, ECharts and the MDI webfont out of `static/vendor/`. If it
-is skipped, every page loads with no styling and no JavaScript.
-
-The site is still being served by mod_wsgi at this point, from the code it
-loaded at startup. The files under it have changed, though, so a restart of
-`Apache.service` now would load the new code and fail. Carry on to section 10
-without a long break, or go back with section 15.
-
----
-
-## 9. Install the systemd unit
-
-```bash
-sudo install -o root -g root -m 0644 \
-     /home/fred/kukan/deploy/kukan.service /etc/systemd/system/kukan.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now kukan.service
-systemctl status kukan.service
-```
-
-Gunicorn is now running on loopback, serving nobody. Apache is still serving
-the site through mod_wsgi. Check gunicorn directly:
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-Proto: https' \
-     http://127.0.0.1:8000/
-```
-
-**Expect 302** — production settings deny by default, so `/` redirects to
-`/login`. A 500 means the app is up and broken; read the traceback:
-
-```bash
-journalctl -u kukan -n 50
-```
-
-If it will not start, **nothing has happened to the live site.** Fix it here.
-The most likely cause is a missing variable in `/etc/kukan/kukan.env`, and the
-journal will name it.
-
----
-
-## 10. Swap the Apache vhost
+## 8. Switch
 
 This is the moment the live site changes.
 
 ```bash
-sudo install -o root -g root -m 0644 \
-     /home/fred/kukan/deploy/kukanjiten-httpd.conf /etc/httpd/conf.d/kukan.conf
-sudo apachectl configtest        # must print "Syntax OK"
-sudo systemctl disable --now Apache.service && sudo systemctl enable --now httpd.service
-systemctl is-active Apache.service httpd.service   # expect: inactive, active
+bash ~/kukan-app/deploy/live.sh switch
 ```
 
-Both want ports 80 and 443, so the old one has to stop first and the site is
-down for a few seconds. Do not run this unless `configtest` printed
-`Syntax OK`. If `httpd.service` does not start, go straight to section 15.
+It saves and removes the crontab, stops `Apache.service`, copies the database to
+`/home/fred/kukan-before/`, migrates, starts `kukan.service` and `httpd.service`,
+and checks the login page, the redirect to it, the static files, the sensor's
+address and the certificate challenge. **If any of that fails it goes back
+to the old site by itself** and says why.
 
-Two things go wrong here, and both are already handled by the vhost in the
-repository — this is what to look for if you have edited it:
+At the end it installs the new crontab, with `sync_anki` commented out:
 
-**Losing the certificate.** `ProxyPass /` matches every URL and mod_proxy takes
-the first matching rule. Put it above the `/.well-known` alias and Apache
-proxies certbot's http-01 challenge to Django, which 404s it. Renewal then
-fails silently at 01:23 every night until the certificate expires. The vhost
-puts `ProxyPass /.well-known/ !` first; `kukansite/tests_deploy.py` asserts the
-ordering.
-
-**The redirect loop.** `prod.py` sets `SECURE_SSL_REDIRECT = True`. Without
-`RequestHeader set X-Forwarded-Proto "https"`, Django sees plain http on every
-proxied request and redirects to https forever. Both that header and
-`SECURE_PROXY_SSL_HEADER` must be present; either alone is broken.
+| When | What |
+|---|---|
+| 01:23 daily | `certbot renew --quiet`, with a post-hook restarting httpd |
+| 03:03 daily | `backup_db`: SQLite `.backup`, bz2, upload to Dropbox |
+| 04:04 daily | `sync_anki`, off until section 11 |
 
 ---
 
-## 11. Verify from outside
+## 9. Verify from outside
 
 From your own machine, not the box.
 
@@ -450,15 +324,27 @@ curl -sI https://kukanjiten.com/bustime/main | head -1
 ```
 
 **Then the certificate renewal dry run.** This is the one check worth not
-skipping — it is the difference between finding a problem now and finding it
-when the certificate expires:
+skipping: it is the difference between finding a problem now and finding it
+when the certificate expires. Both options at the end matter, because the saved
+renewal settings still name the old folder and the old service.
 
 ```bash
 ssh fred@kukanjiten.com
-sudo certbot renew --dry-run \
+certbot renew --dry-run --webroot -w /home/fred/kukan-app/ \
      --config-dir /home/fred/letsencrypt/config \
      --work-dir /home/fred/letsencrypt/work \
-     --logs-dir /home/fred/letsencrypt/logs
+     --logs-dir /home/fred/letsencrypt/logs \
+     --post-hook 'sudo systemctl restart httpd.service'
+```
+
+**The backup job**, whose silent failure is the worst, because you only discover
+it when you need the backup. Run it once by hand and look for today's file in
+Dropbox. It replaces the one from last night if that has the same date:
+
+```bash
+cd /home/fred/kukan-app
+set -a; . /etc/kukan/kukan.env; set +a
+.venv/bin/python manage.py backup_db
 ```
 
 **And the sensor endpoint**, which is the thing that loses data silently:
@@ -484,7 +370,7 @@ minutes, stop and investigate before doing anything else.
 
 ---
 
-## 12. Verify in a browser
+## 10. Verify in a browser
 
 The entire frontend was rewritten. Automated tests assert the rendered markup,
 but the JavaScript is only exercised by a real browser — this is the same list
@@ -535,74 +421,7 @@ fewer threads, not more.
 
 ---
 
-## 13. Restore cron
-
-Generate the crontab and **read it before installing it**:
-
-```bash
-cd /home/fred/kukan
-set -a; . /etc/kukan/kukan.env; set +a
-export DJANGO_SETTINGS_MODULE=kukansite.settings.prod
-
-.venv/bin/python manage.py set_cron
-```
-
-That prints the crontab it *would* install, wrapped in a `Generated cron:`
-banner and a reminder about `--exec`. It generates exactly three entries, from
-`CRON_CFG` in `kukansite/settings/prod.py`:
-
-| When | What |
-|---|---|
-| 01:23 daily | `certbot renew --quiet`, with a post-hook restarting httpd |
-| 03:03 daily | `backup_db` — SQLite `.backup`, bz2, upload to Dropbox |
-| 04:04 daily | `sync_anki` |
-
-Each Django entry is prefixed with `set -a; . /etc/kukan/kukan.env; set +a;`
-and a virtualenv activation, because cron runs with a near-empty environment:
-without it the jobs start with no `DJANGO_SECRET_KEY` and `prod.py` refuses to
-load.
-
-**Check that each Django line says
-`export DJANGO_SETTINGS_MODULE=kukansite.settings.prod`.** It is copied from the
-environment `set_cron` ran in. If it says `dev`, the env file was not sourced:
-the nightly jobs would run with dummy AnkiWeb accounts and DEBUG on.
-
-Put that side by side with the backup from section 5 and read both:
-
-```bash
-cat /home/fred/crontab-preupgrade-*.bak
-```
-
-**Anything in the backup that the generated version does not produce will be
-lost.** `set_cron --exec` replaces the whole crontab through stdin, with no
-merge. Read the two lists, do not diff them — the banner lines make a
-mechanical diff noisy enough to hide a real difference.
-
-**Install everything except the Anki sync.** The simplest way is to install the
-generated crontab and then comment out the `sync_anki` line by hand:
-
-```bash
-.venv/bin/python manage.py set_cron --exec
-crontab -e          # comment out the sync_anki line
-crontab -l          # confirm
-```
-
-Leave it commented until section 14 has passed.
-
-Then confirm the backup job actually works, by running it once by hand and
-looking for the file in Dropbox:
-
-```bash
-.venv/bin/python manage.py backup_db
-```
-
-A file with today's date must appear in the Dropbox backup folder. This is the
-job whose silent failure is worst, because you only discover it when you need
-the backup.
-
----
-
-## 14. The first Anki sync
+## 11. The first Anki sync
 
 `sync_anki` deletes notes. It is never exercised by the test suite, and **this
 release changes the content of a field on kanji notes**, so the first run will
@@ -626,13 +445,13 @@ risk.
 **2. Copy the local collections**, so there is something to go back to:
 
 ```bash
-cp -a ~/.local/share/Anki2 ~/Anki2-preupgrade-$(date +%F)
+cp -a ~/db/Anki2 ~/kukan-before/Anki2
 ```
 
 **3. Run it with deletion disabled, and watch:**
 
 ```bash
-cd /home/fred/kukan
+cd /home/fred/kukan-app
 set -a; . /etc/kukan/kukan.env; set +a
 export DJANGO_SETTINGS_MODULE=kukansite.settings.prod
 
@@ -660,48 +479,47 @@ Leave the copied collection directory in place for a week.
 
 ---
 
-## 15. Rollback
-
-**Back to the old stack** — if the site is broken but gunicorn is fine, or you simply
-want the old stack back immediately:
+## 12. Going back
 
 ```bash
-cd /home/fred/kukan && git checkout pre-stage10       # the tag from section 4.4
-sudo systemctl disable --now httpd.service kukan.service
-sudo systemctl enable --now Apache.service
+bash ~/kukan-app/deploy/live.sh back
 ```
 
-The old Apache runs the application in-process, so it needs the old code back
-before it starts.
+It stops the new site, turns the database's WAL mode off so that the old site can
+write to it again, starts `Apache.service` and restores the crontab. Everything
+entered since the switch is kept.
 
-**Plus the database**, only if a migration did damage:
+If `live.sh` itself is the problem, the same by hand:
+
+```bash
+sudo systemctl disable --now httpd.service kukan.service
+sqlite3 /home/fred/db/db.sqlite3 'PRAGMA journal_mode=DELETE'     # must print: delete
+sudo systemctl enable --now Apache.service
+crontab /home/fred/kukan-before/crontab
+```
+
+**The database**, only if a migration did damage. This loses everything entered
+since the switch:
 
 ```bash
 sudo systemctl stop Apache.service
-cp /home/fred/kukan-preupgrade-*.sqlite3 /home/fred/db/db.sqlite3
+cat /home/fred/kukan-before/db-<TIME>.sqlite3 > /home/fred/db/db.sqlite3
 sudo systemctl start Apache.service
 ```
 
-**The crontab:**
+`cat >` rather than `cp`, to keep the file's owner and group.
 
-```bash
-crontab /home/fred/crontab-preupgrade-*.bak
-crontab -l
-```
+**Keep `/home/fred/kukan`, `/home/fred/apache`, `/home/fred/pyenv3.11` and
+`/home/fred/Python-3.11.6` until you are sure.** Together they are the old site.
 
-**Keep the old virtualenv on disk for a week.** mod_wsgi is compiled against a
-specific Python, and rebuilding it under time pressure is not something you
-want to be doing.
-
-**On GitHub**, if the release has to come out: `git revert` the merge commit
-rather than force-pushing `master`. The stage commits were kept separate (§4.3)
-precisely so a single bad stage can be reverted on its own.
+**On GitHub**, if the release has to come out: `git revert` rather than
+force-pushing `master`.
 
 ---
 
-## 16. The week after
+## 13. The week after
 
-**Check the certificate renewed.** The dry run in section 11 proved the path
+**Check the certificate renewed.** The dry run in section 9 proved the path
 works; this proves the real thing did. Renewal runs at 01:23:
 
 ```bash
@@ -743,58 +561,43 @@ The script is gone and `prod.py` does not define `JANOME_PORT`, so the
 application now tokenizes in-process. Check nothing is still listening and kill
 it if so.
 
-**Empty `DJANGO_SECRET_KEY_FALLBACKS`** on the next deploy:
-
-```bash
-sudo -e /etc/kukan/kukan.env      # set DJANGO_SECRET_KEY_FALLBACKS=
-sudo systemctl restart kukan
-```
-
-`restart`, not `reload`: systemd reads the env file only when it starts the
-service, so after a reload the workers still have the old values. The same goes
-for any other change to that file.
-
-Leaving it set means the key that was published in git history still signs
-valid sessions.
-
 ---
 
-## 17. Routine deploys from here on
+## 14. Routine deploys from here on
 
-Once this upgrade has settled, a deploy is:
+On the PC, then on the server:
 
 ```bash
-cd /home/fred/kukan
-git pull && uv sync --locked
+deploy/build-release.sh kukan-release.tar.gz
+scp kukan-release.tar.gz fred@kukanjiten.com:
 
-# Only when uv sync actually installed something.
-.venv/bin/python -m compileall -q -j 1 .venv/lib/python3.12/site-packages
-
-set -a; . /etc/kukan/kukan.env; set +a
-export DJANGO_SETTINGS_MODULE=kukansite.settings.prod
-.venv/bin/python manage.py migrate
-.venv/bin/python manage.py collectstatic --no-input
-
-sudo systemctl reload kukan          # not `restart httpd` any more
-journalctl -u kukan -f
+ssh fred@kukanjiten.com
+bash ~/kukan-app/deploy/live.sh update kukan-release.tar.gz
 ```
+
+It copies the database, replaces the folder, migrates, restarts and runs the same
+checks as the switch. If they fail it puts the previous release back, which stays
+in `/home/fred/kukan-app.previous`. If it says that the service or the Apache
+file changed, run `sudo bash ~/kukan-app/deploy/root-setup.sh` as well and restart
+that service.
 
 Things to watch for afterwards:
 
-- **`database is locked`** in the journal — WAL, `busy_timeout` and
+- **`database is locked`** in the journal: WAL, `busy_timeout` and
   `transaction_mode=IMMEDIATE` are not doing enough for four threads. The fix
   is fewer threads, not more.
-- **`502` from Apache** — gunicorn is down. `systemctl status kukan`.
-- **Sustained RSS growth** — see section 16.
+- **`502` from Apache**: gunicorn is down. `systemctl status kukan`.
+- **Sustained RSS growth**: see section 13.
 
-After a dependency change, run `uv lock` and commit the result; CI uses
-`--locked` and a forgotten lock fails the build.
+After a dependency change, run `uv lock` and commit the result; CI and the release
+build use `--locked`, so a forgotten lock fails instead of installing something
+else.
 
-After any dependency or template change, the cheapest breadth-first check is:
+After any dependency or template change, the cheapest breadth-first check is
+`smoke_urls`, in development or in the staging container. It GETs every no-arg URL
+as a superuser, proving each view imports, its template compiles and its queries
+run:
 
 ```bash
-.venv/bin/python manage.py smoke_urls
+uv run manage.py smoke_urls
 ```
-
-It GETs every no-arg URL as a superuser, proving each view imports, its
-template compiles and its queries run.

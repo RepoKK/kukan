@@ -23,10 +23,15 @@ Parsing Apache configuration properly is out of scope — `httpd -t` does that,
 and deploy/UPGRADE.md says to run it. What is asserted here is only ordering
 and presence.
 """
+import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from types import SimpleNamespace
+from unittest import skipUnless
 
 from django.test import SimpleTestCase
 
@@ -421,3 +426,75 @@ class StagingParityTest(SimpleTestCase):
         /etc/kukan/kukan.env is not, and they must never be the same file."""
         self.assertNotIn('/etc/kukan/kukan.env',
                          read_deploy_file('staging-entrypoint.sh'))
+
+
+class UpgradeScriptsTest(SimpleTestCase):
+    """The scripts of deploy/UPGRADE.md, as far as text can show."""
+
+    APP = '/home/fred/kukan-app'
+
+    def test_every_file_names_the_same_folder(self):
+        """A virtualenv contains its own path, so the release only works where it
+        was built for, and Apache, systemd and certbot each name that place."""
+        for name in ('kukan.service', 'kukanjiten-httpd.conf', 'kukan.env.example',
+                     'build-release.sh', 'root-setup.sh', 'live.sh'):
+            text = strip_comments(read_deploy_file(name))
+            with self.subTest(file=name):
+                self.assertIn(self.APP, text)
+                self.assertNotRegex(text, r'/home/fred/kukan(?![\w-]|\.env)',
+                                    'the folder of the old site')
+
+    def test_the_old_site_stops_before_the_database_is_migrated(self):
+        text = strip_comments(read_deploy_file('live.sh'))
+        switch = text[text.index('do_switch()'):text.index('do_back()')]
+        self.assertLess(switch.index('disable --now Apache.service'), switch.index('start_new'))
+        self.assertNotIn('manage', switch[:switch.index('disable --now Apache.service')])
+
+    def test_going_back_turns_wal_off_before_the_old_site_starts(self):
+        text = strip_comments(read_deploy_file('live.sh'))
+        back = text[text.index('do_back()'):text.index('do_update()')]
+        self.assertLess(back.index('journal_mode=DELETE'), back.index('enable --now Apache.service'))
+
+
+class MakeEnvTest(SimpleTestCase):
+    """deploy/make_env.py, which carries the old site's secrets over."""
+
+    SECRET = "a$b&c#d(e)*f!g h=^%-_+@"
+
+    def setUp(self):
+        path = os.path.join(DEPLOY_DIR, 'make_env.py')
+        spec = importlib.util.spec_from_file_location('make_env', path)
+        self.make_env = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.make_env)
+        account = {'user': 'u@example.com', 'password': self.SECRET}
+        self.old = SimpleNamespace(
+            SECRET_KEY=self.SECRET, DROPBOX_TOKEN='drop', TEMPMON_API_KEY='sensor',
+            DATABASES={'default': {'NAME': '/home/fred/db/db.sqlite3'}},
+            ADMINS=[('A', 'a@example.com'), ('B', 'b@example.com')], SERVER_EMAIL='site@example.com',
+            ANKI_ACCOUNTS={'Ayumi': account, 'Fred': account, 'Test2': account})
+
+    def text(self):
+        return self.make_env.fill(read_deploy_file('kukan.env.example'), self.make_env.values_from(self.old))
+
+    def test_everything_prod_requires_gets_a_value(self):
+        from kukansite.tests_settings import COMPLETE_PROD_ENV
+
+        filled = dict(re.findall(r'^([A-Z_0-9]+)=(.+)$', self.text(), re.MULTILINE))
+        self.assertEqual(set(COMPLETE_PROD_ENV) - set(filled), set())
+        self.assertEqual(filled['DJANGO_ADMINS'], 'a@example.com,b@example.com')
+
+    @skipUnless(shutil.which('sh'), 'needs a shell')
+    def test_a_shell_reads_the_same_value_back(self):
+        """The nightly jobs source this file. Unquoted, a key with & or ( in it
+        is a syntax error, and with $ it is silently a different key."""
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, 'kukan.env'), 'w', encoding='utf-8', newline='\n') as f:
+                f.write(self.text())
+            result = subprocess.run(
+                ['sh', '-c', 'set -a; . ./kukan.env; set +a; printf "%s\\n" "$DJANGO_SECRET_KEY" "$TEMPMON_API_KEY"'],
+                cwd=folder, check=True, capture_output=True, text=True)
+        self.assertEqual(result.stdout.splitlines(), [self.SECRET, 'sensor'])
+
+    def test_a_value_that_cannot_be_quoted_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.make_env.quote("it's $5")

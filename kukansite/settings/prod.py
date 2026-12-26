@@ -21,7 +21,7 @@ SQL, served to the internet. This module cannot do that.
 
 Where the environment comes from
 --------------------------------
-`/etc/kukan/kukan.env`, owned root:kukan mode 0640, loaded by both systemd and
+`/etc/kukan/kukan.env`, owned root:fred mode 0640, loaded by both systemd and
 cron. See deploy/kukan.env.example for the full list, and
 `utils_django/management/commands/set_cron.py`, which sources the same file so
 that the nightly jobs see the same configuration the web process does.
@@ -42,9 +42,8 @@ SECRET_KEY = env('DJANGO_SECRET_KEY')
 #   2. On the next deploy, remove the fallback. Anything still signed with the
 #      old key is then rejected.
 #
-# The key that was checked into this repository must be treated as burned: it
-# is in the git history and in every clone. Rotate it on the first deploy of
-# this stage and drop the fallback on the second.
+# The key that was checked into this repository is burned: it is in the git
+# history and in every clone. The live site never used that one.
 SECRET_KEY_FALLBACKS = env_list('DJANGO_SECRET_KEY_FALLBACKS', [])
 
 ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS')
@@ -128,7 +127,7 @@ CSRF_TRUSTED_ORIGINS = env_list(
 # Cron. Paths that used to be hard-coded to /home/fred now come from the
 # environment, so the same config works if the account or layout ever moves.
 LETSENCRYPT_ROOT = env('LETSENCRYPT_ROOT', '/home/fred/letsencrypt')
-WEBROOT = env('KUKAN_WEBROOT', '/home/fred/kukan/')
+WEBROOT = env('KUKAN_WEBROOT', '/home/fred/kukan-app/')
 
 CRON_CFG = [
     {
