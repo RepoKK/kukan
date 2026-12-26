@@ -11,7 +11,7 @@ Python 3.12, Django 6.1.
 |---|---|
 | `kukan` | The site proper: kanji, 四字熟語, 諺, example sentences, export to Anki |
 | `tempmon` | PlayStation session/temperature logger fed by a hardware sensor POSTing to `add_temp_point` |
-| `bustime` | Scrapes tobus.jp for the next bus; public, no login |
+| `bustime` | Next 白61 bus: tobus.jp plus Toei's open data; public, no login. After a timetable revision run `tools/update_bus_schedule.py` |
 | `brunch` | Read-only, searchable copy of GDash's ブランチ・外食 tables, sent from the PC |
 | `utils_django` | Reusable bits: `FBaseCommand` (locking + logging for cron commands), Dropbox helper |
 

@@ -1,22 +1,29 @@
 import datetime as dt
-import logging
 import re
 import urllib.request
 from zoneinfo import ZoneInfo
 
-import requests
 from django.contrib.auth.decorators import login_not_required
+from django.core.cache import cache
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views.generic import TemplateView
 from lxml import html
 
-logger = logging.getLogger(__name__)
+from . import live
 
 # Every time in this module is a Tokyo wall-clock time: the timetable, the
 # realtime feed and the "is it hot" window are all published in JST. The host's
 # own clock is never the right reference — see the comments at each use.
 JST = ZoneInfo('Asia/Tokyo')
+
+CACHE_KEY = 'bustime:buses'
+CACHE_SECONDS = 9
+BAR_STOPS = 8
+
+
+def epoch_ms(moment):
+    return int(moment.timestamp() * 1000)
 
 
 def parse_page(content):
@@ -32,7 +39,7 @@ def row_texts(row):
 def get_bus_time(url, station, line, direction):
     content = urllib.request.urlopen(url).read()
     page = content.decode()
-    today_type = re.search('(..)ダイヤ</a>で運行しております。',
+    today_type = re.search('([^>]+)ダイヤ</a>で運行しております。',
                            page)[1]
 
     list_times = []
@@ -64,34 +71,6 @@ def get_bus_time(url, station, line, direction):
     return list_times
 
 
-NO_REALTIME_INFO = (-1, '-')
-
-
-def get_realtime_status():
-    """(stops away, minutes to wait) for the next 新宿駅西口-bound bus.
-
-    `(-1, '-')` means the feed had nothing approaching. `(0, 0)` means
-    まもなく -- the page says a bus is imminent and gives no minute count.
-    """
-    url = 'https://tobus.jp/blsys/navi?LCD=&VCD=cresultrsi&ECD=aprslt&slst=1235'
-    page = requests.get(
-        url,
-        headers={'Cache-Control': 'max-age=0'}
-    ).content
-
-    # One such table per direction, 新宿駅西口 first. Its top row alternates
-    # stops and the gaps between them; a bus is shown in the gap it is in.
-    table = parse_page(page).find_class('appListTbl')[0]
-    cells = row_texts(next(table.iter('tr')))
-
-    if cells[1] == '新宿駅西口行まもなく':
-        return 0, 0
-    for position, cell in enumerate(cells):
-        if wait := re.search(r'新宿駅西口行([0-9]+)分待', cell):
-            return position // 2, f'{int(wait[1])}'
-    return NO_REALTIME_INFO
-
-
 # bustime is a personal bus timetable with no user data, and is deliberately
 # reachable without logging in. LoginRequiredMiddleware denies by default, so
 # that has to be stated rather than assumed.
@@ -99,22 +78,34 @@ def get_realtime_status():
 def get_time_to_next_hana(request):
     """The realtime panel, as an HTML fragment htmx polls every 10 seconds.
 
-    It used to return JSON for the Vue page to render, with the failure case
-    handled by an `axios.catch` that set the "no info" sentinel. htmx has no
-    equivalent -- a 500 just leaves the previous fragment on screen -- and a
-    tobus.jp outage would otherwise log a traceback every ten seconds for
-    every open tab. So the scrape failing is the same "no info" state the
-    feed itself reports when nothing is approaching.
-    """
-    try:
-        bus_stop, bus_wait = get_realtime_status()
-    except Exception as e:
-        logger.warning(f'Realtime bus lookup failed, showing no info: {e}')
-        bus_stop, bus_wait = NO_REALTIME_INFO
+    A failure renders as a panel too. htmx leaves the previous fragment on
+    screen after a 500, which here would be a countdown to a bus long gone.
 
+    The short cache is for the sources: however many tabs are open, each is
+    read at most once per poll interval.
+    """
+    status = 'ok'
+    buses = cache.get(CACHE_KEY)
+    if buses is None:
+        try:
+            buses = live.get_buses()
+            cache.set(CACHE_KEY, buses, CACHE_SECONDS)
+        except live.NoLiveData:
+            buses, status = [], 'down'
+    shown = buses[:2]
     return render(request, 'bustime/_realtime.html', {
-        'real_next_bus_stop': bus_stop,
-        'real_next_bus_wait': bus_wait,
+        'status': status,
+        'buses': [{'bus': bus,
+                   'arrives_ms': epoch_ms(bus.arrives),
+                   'passed_ms': epoch_ms(bus.passed_at) if bus.passed_at else None,
+                   # Middle of the gap the bus is in; the first bus is held at
+                   # the left end while it is still further away than the bar.
+                   'left': max(0, (BAR_STOPS - 0.5 - bus.stops_away) / (BAR_STOPS - 1) * 100),
+                   'on_bar': bus.stops_away < BAR_STOPS}
+                  for bus in shown],
+        'bar_stops': [index / (BAR_STOPS - 1) * 100 for index in range(BAR_STOPS)],
+        # The timetable takes over after the last bus shown here.
+        'after_ms': epoch_ms(shown[-1].scheduled or shown[-1].arrives) if shown else 0,
     })
 
 
@@ -146,7 +137,7 @@ class BusTimeMain(TemplateView):
         # departures against the *browser's* clock -- a JST-formatted string
         # would be a wall-clock time in an unstated zone.
         context['departure_times_ms'] = [
-            int(t.timestamp() * 1000) for t in context['list_times']]
+            epoch_ms(t) for t in context['list_times']]
         context['busStopMain'] = {'name': stationMain,
                                   'class': class_main}
         context['busStopOther'] = {'name': stationOther,

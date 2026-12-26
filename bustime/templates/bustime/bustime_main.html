@@ -38,6 +38,77 @@
         letter-spacing: 2px;
         padding-inline-start: 2px;
     }
+    {% if has_realtime %}
+    /* The last stops before 花園町, left to right. The side margins leave room
+       for half a bus at either end. */
+    .bus-bar {
+        position: relative;
+        height: 34px;
+        margin: 1rem 15px .25rem;
+    }
+    .bus-bar::before {
+        content: '';
+        position: absolute;
+        inset: 15px 0 auto;
+        height: 4px;
+        background: rgba(0, 0, 0, .35);
+    }
+    .bus-bar > * {
+        position: absolute;
+        top: 17px;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+    }
+    .bus-stop {
+        width: 12px;
+        height: 12px;
+        background: #fff;
+        border: 3px solid #6b5a1c;
+    }
+    .bus-stop.is-ours {
+        width: 18px;
+        height: 18px;
+        background: hsl(141, 71%, 48%);
+        border-color: #fff;
+        box-shadow: 0 0 0 2px #363636;
+    }
+    .bus-icon {
+        width: 30px;
+        height: 30px;
+        line-height: 30px;
+        text-align: center;
+        font-size: 18px;
+        background: #fff;
+        color: #363636;
+        box-shadow: 0 0 0 2px #363636;
+    }
+    .bus-icon.is-first {
+        z-index: 1;
+        background: #363636;
+        color: #fff;
+    }
+    /* "約" and the digits together only just miss fitting a 320px screen. */
+    @media (max-width: 359px) {
+        .bus-about {
+            display: none;
+        }
+    }
+    .bus-detail.is-near {
+        padding: .4rem .75rem;
+        background: #363636;
+        color: #fff;
+    }
+    .bus-detail.is-near strong {
+        color: inherit;
+    }
+    .bus-late {
+        color: #b3182c;
+    }
+    .bus-credit {
+        padding: 0 1.5rem 1.5rem;
+        font-size: .8rem;
+    }
+    {% endif %}
 </style>
 {% endblock %}
 
@@ -46,17 +117,24 @@
 <main x-data="{
         times: JSON.parse(document.getElementById('bus-times').textContent),
         now: Date.now(),
+        live: { count: 0, after: 0, at: 0 },
         init() { setInterval(() => this.now = Date.now(), 1000) },
-        get upcoming() { return this.times.filter(t => t > this.now) },
+        get upcoming() { return this.times.filter(t => t > Math.max(this.now, this.live.after)) },
+        get second() { return this.live.count < 2 ? this.upcoming[1 - this.live.count] : undefined },
+        get rest() { return this.upcoming.slice(2 - this.live.count) },
         clock(ms) { return new Date(ms).toTimeString().substring(0, 5) },
         countdown(ms) {
-            const total = Math.floor((ms - this.now) / 1000);
+            const total = Math.max(0, Math.floor((ms - this.now) / 1000));
             const secs = String(total % 60).padStart(2, '0');
             const mins = Math.floor(total / 60) % 60;
             const hrs = Math.floor(total / 3600);
             return hrs > 0
                 ? `${hrs}:${String(mins).padStart(2, '0')}:${secs}`
                 : `${mins}:${secs}`;
+        },
+        ago(ms) {
+            const total = Math.max(0, Math.floor((this.now - ms) / 1000));
+            return total < 60 ? `${total}秒前` : `${Math.floor(total / 60)}分前`;
         }
      }">
     <section class="hero is-small {{ busStopMain.class }}">
@@ -104,7 +182,7 @@
             under it. Vue's `v-if` left an HTML *comment*, which `:last-child`
             ignores, so the same markup spaced correctly before the port.
             {% endcomment %}
-            <template x-if="upcoming.length">
+            <template x-if="!live.count && upcoming.length">
                 <div class="hero-body">
                     <nav class="level is-mobile">
                         <div class="level-left">
@@ -123,7 +201,7 @@
                     </nav>
                 </div>
             </template>
-            <template x-if="!upcoming.length">
+            <template x-if="!live.count && !upcoming.length">
                 <div class="hero-body">
                     <div class="subtitle">本日運行終了</div>
                 </div>
@@ -131,20 +209,20 @@
         </section>
 
         <section class="hero has-background-light is-small">
-            <template x-if="upcoming.length > 1">
+            <template x-if="second">
                 <div class="hero-body">
                     <nav class="level is-mobile">
                         <div class="level-left">
                             <div class="level-item">
                                 <div class="block">
                                     <p>次発</p>
-                                    <p><span class="title is-4" x-text="clock(upcoming[1])"></span></p>
+                                    <p><span class="title is-4" x-text="clock(second)"></span></p>
                                 </div>
                             </div>
                         </div>
                         <div class="level-right">
                             <p class="level-item">後</p>
-                            <span class="title is-3 countdown" x-text="countdown(upcoming[1])"></span>
+                            <span class="title is-3 countdown" x-text="countdown(second)"></span>
                         </div>
                     </nav>
                 </div>
@@ -153,11 +231,14 @@
 
         <section class="section" style="padding-top: 1rem; padding-bottom: 1rem">
             <div class="columns is-multiline is-mobile">
-                <template x-for="t in upcoming.slice(2)" :key="t">
+                <template x-for="t in rest" :key="t">
                     <div class="column is-one-quarter" x-text="clock(t)"></div>
                 </template>
             </div>
         </section>
+        {% if has_realtime %}
+        <p class="bus-credit">位置情報：東京都交通局・公共交通オープンデータ協議会（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>）</p>
+        {% endif %}
     </div>
 </main>
 {% endblock body %}

@@ -34,6 +34,7 @@ dependencies = [
     # `psn_token=... uv run manage.py test tempmon.tests.TestPsn`.
     "PSNAWP==3.0.3",
     "requests",
+    "gtfs-realtime-bindings>=3.0.0",
 ]
 
 [dependency-groups]

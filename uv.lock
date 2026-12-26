@@ -196,6 +196,18 @@ wheels = [
 ]
 
 [[package]]
+name = "gtfs-realtime-bindings"
+version = "3.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/17/5e/910d71a3902aa1746ca330cb4256d4afd4adf2c4951aeca840ae4973e465/gtfs_realtime_bindings-3.0.0.tar.gz", hash = "sha256:bfa7426ed537b374bbfe410a99e788cdef1b7009fe1e5aae2e3e0bc9fdca7d73", size = 12776, upload-time = "2026-09-17T17:57:39.263Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/76/49/91d41718731b8c4d8d60bad8c69fc3f7626068b7b137819b389d187101e1/gtfs_realtime_bindings-3.0.0-py3-none-any.whl", hash = "sha256:a270f236e92c13dd1d633492bcee397dcc2361d83cdcc19f9c94fb7c0082ed8b", size = 11875, upload-time = "2026-09-17T17:57:38.114Z" },
+]
+
+[[package]]
 name = "gunicorn"
 version = "27.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -249,6 +261,7 @@ dependencies = [
     { name = "django" },
     { name = "django-htmx" },
     { name = "dropbox" },
+    { name = "gtfs-realtime-bindings" },
     { name = "gunicorn" },
     { name = "html2text" },
     { name = "ipadic" },
@@ -273,6 +286,7 @@ requires-dist = [
     { name = "django", specifier = ">=6.1.4,<6.2" },
     { name = "django-htmx", specifier = ">=1.28" },
     { name = "dropbox" },
+    { name = "gtfs-realtime-bindings", specifier = ">=3.0.0" },
     { name = "gunicorn", specifier = ">=21.2" },
     { name = "html2text" },
     { name = "ipadic" },

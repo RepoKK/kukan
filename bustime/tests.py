@@ -1,6 +1,7 @@
 """Tests for the bustime scraper.
 
-`bustime/views.py` reads two pages of tobus.jp, markup nobody here controls.
+`bustime/views.py` and `bustime/live.py` read tobus.jp, markup nobody here
+controls, and Toei's open data.
 
 The pages are recorded under `fixtures/Web/` as raw HTML rather than as pickled
 `requests.Response` objects (the older `FixWebKukan` style). A pickle carries
@@ -13,11 +14,15 @@ that these tests would pass or fail depending on the hour they ran.
 """
 import datetime as dt
 import os
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from django.test import Client, TestCase
+from django.core.cache import cache
+from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 from freezegun import freeze_time
+from google.transit import gtfs_realtime_pb2
+
+from bustime import live
 
 FIXTURE_DIR = os.path.join(os.path.dirname(__file__), 'fixtures', 'Web')
 
@@ -123,6 +128,13 @@ class GetBusTimeTest(TestCase):
         self.assertEqual(as_jst, as_utc)
         self.assertTrue(as_jst)
 
+    def test_a_long_diagram_name_is_read_whole(self):
+        """1月1日 runs on 臨時休日ダイヤ, which used to be read as 休日."""
+        self.page = self.page.replace('平日ダイヤ</a>で運行'.encode(), '臨時休日ダイヤ</a>で運行'.encode())
+        self.assertEqual(self.get_times('2026-07-28 10:00:00'), [])
+        self.page = self.page.replace('（平日）'.encode(), '（臨時休日）'.encode())
+        self.assertEqual(self.get_times('2026-07-28 10:00:00')[0].strftime('%H:%M'), '10:08')
+
     def test_unknown_station_returns_empty(self):
         """No header matches, so nothing is collected — quietly."""
         times = self.get_times('2026-07-28 10:00:00',
@@ -153,63 +165,107 @@ class GetBusTimeTest(TestCase):
                       'the timetable will silently come back empty')
 
 
-class GetRealtimeStatusTest(TestCase):
-    """The scrape itself, separated out from the endpoint that renders it."""
+def feed(*buses):
+    """A GTFS-Realtime feed of (vehicle, trip, stop, passed at) buses."""
+    message = gtfs_realtime_pb2.FeedMessage()
+    message.header.gtfs_realtime_version = '2.0'
+    for car, trip, stop, passed in buses:
+        entity = message.entity.add(id=car)
+        entity.vehicle.vehicle.id = car
+        entity.vehicle.trip.trip_id = trip
+        entity.vehicle.trip.route_id = '122'
+        entity.vehicle.stop_id = stop
+        entity.vehicle.timestamp = int(at(passed).timestamp())
+    return message.SerializeToString()
 
-    def call_parser(self, page):
-        from bustime.views import get_realtime_status
-        with patch('bustime.views.requests.get') as requests_get:
-            requests_get.return_value.content = page
-            return get_realtime_status()
 
-    def test_recorded_page_yields_a_stop_and_a_wait(self):
-        self.assertEqual(self.call_parser(load_page('realtime_hanazono.html')),
-                         (2, '6'))
+def at(clock):
+    return dt.datetime.fromisoformat(f'2026-12-26 {clock}+09:00')
 
-    def test_wait_is_a_string_and_stop_is_an_int(self):
-        """The stop count is compared numerically in the template (`== 0`
-        means まもなく), so the types are part of the contract."""
-        stop, wait = self.call_parser(load_page('realtime_hanazono.html'))
-        self.assertIsInstance(stop, int)
-        self.assertIsInstance(wait, str)
 
-    def test_leading_zero_is_stripped_from_the_wait(self):
-        """The page says '06分待'; the UI shows '6'."""
-        self.assertEqual(
-            self.call_parser(load_page('realtime_hanazono.html'))[1], '6')
+# What Toei published on Saturday 2026-12-26 at 12:53:49, with the tobus.jp page
+# recorded in the same minute. The 12:50 was late, and passed at 12:55:57.
+NOW = '12:53:49'
+LATE = ('H951', '44201-1-37-161-1200', '0103-02', '12:53:11')
+SECOND = ('G743', '44201-1-37-161-1210', '0102-02', '12:53:28')
+THIRD = ('K254', '44201-1-37-161-1220', '0176-01', '12:52:21')
 
-    def test_no_bus_found_returns_the_sentinel_values(self):
-        """The IndexError branch: -1 and '-' mean 'nothing approaching'."""
-        self.assertEqual(self.call_parser(self.build_status_page('')),
-                         (-1, '-'))
 
-    def test_bus_arriving_imminently_returns_zero(self):
-        """'まもなく' has no minute count, so both values collapse to 0."""
-        self.assertEqual(
-            self.call_parser(
-                self.build_status_page('新宿駅西口行まもなく',
-                                       in_first_column=True)),
-            (0, 0))
+class LiveBusesTest(SimpleTestCase):
+    def get_buses(self, positions=(LATE, SECOND, THIRD), page='realtime_hanazono_two_buses.html', now=NOW):
+        """None for a source stands for one that cannot be reached."""
+        def get(url, **kwargs):
+            content = (positions if positions is None else feed(*positions)) if url == live.POSITIONS_URL else (
+                page if page is None or isinstance(page, bytes) else load_page(page))
+            if content is None:
+                raise OSError('unreachable')
+            return Mock(content=content)
+        with freeze_time(at(now)), patch('bustime.live.requests.get', side_effect=get):
+            return live.get_buses()
 
-    @staticmethod
-    def build_status_page(cell_text, in_first_column=False):
-        """Minimal stand-in for the realtime page.
+    def test_nearest_first_with_toeis_predictions(self):
+        first, second, third = self.get_buses()
+        # The page was written at 12:53:49 (now:46429) and predicts 46500, 46902.
+        self.assertEqual(first.arrives, at('12:55:00'))
+        self.assertEqual(second.arrives, at('13:01:42'))
+        self.assertEqual((first.passed, first.stops_away), ('市ヶ谷富久町', 1))
+        self.assertEqual((second.passed, second.stops_away), ('市谷仲之町交差点', 3))
+        self.assertEqual((first.scheduled, first.minutes_late), (at('12:50:00'), 5))
+        # Too far for the page, so 12:52:21 plus the 19 scheduled minutes.
+        self.assertEqual((third.passed, third.arrives), ('江戸川橋', at('13:11:21')))
 
-        Only used for the states the recorded page cannot show (no bus, bus
-        imminent).
-        """
-        position = 1 if in_first_column else 5
-        cells = ''.join(
-            f'<td>{"花園町" if i == 0 else (cell_text if i == position else "")}'
-            f'</td>' for i in range(15))
-        blank_row = ''.join(
-            f'<td>{"停留所" if i == 0 else ""}</td>' for i in range(15))
-        filler = '<table><tr><td>x</td></tr></table>'
-        return (f'<html><body>{filler}{filler}'
-                f'<table class="appListTbl"><tr>{cells}</tr>'
-                f'<tr>{blank_row}</tr>'
-                f'<tr>{blank_row}</tr></table>'
-                f'</body></html>').encode()
+    def test_a_bus_a_stop_away_is_not_yet_imminent(self):
+        """It used to say まもなく as soon as the last stop was passed, minutes early."""
+        self.assertFalse(self.get_buses()[0].imminent)
+
+    def test_the_page_drops_a_bus_just_before_it_arrives(self):
+        bus = ('X001', *LATE[1:])
+        self.assertTrue(self.get_buses([bus])[0].imminent)
+        self.assertFalse(self.get_buses([bus], page=None)[0].imminent)
+
+    def test_a_bus_that_has_passed_is_gone_even_if_the_page_still_lists_it(self):
+        self.assertEqual([bus.stops_away for bus in self.get_buses([(*LATE[:2], '1235-01', NOW), SECOND])], [3])
+
+    def test_without_toeis_page_arrivals_are_estimated(self):
+        first, second, _ = self.get_buses(page=None)
+        self.assertEqual(first.arrives, at('12:54:11'))
+        self.assertEqual(second.arrives, at('13:01:28'))
+
+    def test_an_estimate_leaves_time_for_the_stops_in_between(self):
+        bus = self.get_buses([('X001', SECOND[1], SECOND[2], '12:45:00')], page=None)[0]
+        self.assertEqual(bus.arrives, at('12:55:49'))
+
+    def test_without_positions_the_page_alone_is_enough(self):
+        first, second = self.get_buses(positions=None)
+        self.assertEqual((first.stops_away, first.arrives, first.scheduled), (1, at('12:55:00'), None))
+        self.assertEqual(second.stops_away, 3)
+
+    def test_a_trip_missing_from_the_schedule_keeps_its_prediction(self):
+        """After a timetable revision, until shiro61.json is rebuilt."""
+        buses = self.get_buses([('H951', 'new-trip', *LATE[2:]), ('K254', 'new-trip-2', *THIRD[2:])], page=(
+            load_page('realtime_hanazono_two_buses.html')))
+        self.assertEqual([(bus.stops_away, bus.scheduled) for bus in buses], [(1, None), (3, None)])
+        self.assertIsNone(buses[0].minutes_late)
+
+    def test_a_silent_bus_is_ignored(self):
+        self.assertEqual(self.get_buses([('X001', *SECOND[1:3], '12:30:00')], page=None), [])
+
+    def test_buses_the_other_way_are_ignored(self):
+        """The recorded page also lists one for 練馬車庫前."""
+        self.assertEqual(len(self.get_buses(positions=())), 2)
+
+    def test_a_page_without_the_table_is_a_failure_not_an_empty_road(self):
+        self.assertFalse(self.get_buses([('X001', *LATE[1:])], page=b'<html><p>maintenance</p></html>')[0].imminent)
+
+    def test_neither_source(self):
+        with self.assertRaises(live.NoLiveData):
+            self.get_buses(positions=None, page=None)
+
+    def test_the_schedule_file(self):
+        self.assertEqual(live.STOP_NAMES[:3], ['花園町', '市ヶ谷富久町', '曙橋'])
+        self.assertEqual(live.TRIPS[LATE[1]][0], 12 * 60 + 50)
+        for trip, times in live.TRIPS.items():
+            self.assertEqual(times, sorted(times, reverse=True), trip)
 
 
 class BusTimeMainViewTest(TestCase):
@@ -308,44 +364,71 @@ class BusTimeMainViewTest(TestCase):
 
 
 class RealtimeFragmentTest(TestCase):
-    """`get_time_to_next_hana` renders HTML for htmx to swap in, where it used
-    to return JSON for Vue to render."""
+    """`get_time_to_next_hana` renders HTML for htmx to swap in."""
 
-    def get_fragment(self, status):
-        with patch('bustime.views.get_realtime_status', return_value=status):
+    FIRST = live.Bus(1, at('12:55:00'), at('12:50:00'), at('12:53:11'))
+    SECOND = live.Bus(3, at('13:01:42'), at('13:00:00'), at('12:53:28'))
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def get_fragment(self, *buses, **kwargs):
+        with patch('bustime.live.get_buses', return_value=list(buses), **kwargs) as self.get_buses:
             response = self.client.get(reverse('bustime:get_time_to_next_hana'))
         self.assertEqual(response.status_code, 200)
         return response
 
-    def test_public(self):
-        """No login, same as before -- asserted in tests_access_control too."""
-        self.assertEqual(self.get_fragment((2, '6')).status_code, 200)
+    def test_two_buses(self):
+        response = self.get_fragment(self.FIRST, self.SECOND, self.SECOND)
+        self.assertContains(response, 'ごろ', count=2)
+        self.assertContains(response, '定刻 12:50')
+        self.assertContains(response, '5分遅れ')
+        self.assertContains(response, 'mdi-bus', count=2)
+        # Plain digits: the numbers are read by JavaScript.
+        self.assertContains(response, f"after: {int(at('13:00:00').timestamp() * 1000)},")
 
-    def test_approaching_bus_shows_stops_and_wait(self):
-        response = self.get_fragment((2, '6'))
-        self.assertContains(response, '停前')
-        self.assertContains(response, '>2</span>')
-        self.assertContains(response, '>6</span>')
+    def test_only_the_next_bus_has_details(self):
+        response = self.get_fragment(self.FIRST, self.SECOND)
+        self.assertContains(response, '市ヶ谷富久町')
+        self.assertNotContains(response, '市谷仲之町交差点')
 
-    def test_imminent_bus_shows_the_arrival_message(self):
-        response = self.get_fragment((0, 0))
-        self.assertContains(response, 'まもなく到着')
-        self.assertNotContains(response, '待ち時間')
+    def test_the_last_stop_before_ours_stands_out(self):
+        self.assertContains(self.get_fragment(self.FIRST), 'is-near')
+        cache.clear()
+        response = self.get_fragment(self.SECOND)
+        self.assertNotContains(response, 'is-near')
+        self.assertContains(response, 'あと3停')
+
+    def test_a_second_bus_beyond_the_bar_has_no_icon(self):
+        far = live.Bus(11, at('13:11:21'), at('13:10:00'), at('12:52:21'))
+        self.assertContains(self.get_fragment(self.FIRST, far), 'mdi-bus', count=1)
+        cache.clear()
+        self.assertContains(self.get_fragment(far), 'left: 0%')
+
+    def test_early_and_on_time(self):
+        early = live.Bus(1, at('12:58:00'), at('13:00:00'))
+        self.assertContains(self.get_fragment(early), '2分早い')
+        cache.clear()
+        on_time = self.get_fragment(live.Bus(1, at('13:00:10'), at('13:00:00')))
+        self.assertNotContains(on_time, '分遅れ')
+        self.assertNotContains(on_time, '分早い')
+
+    def test_a_bus_without_a_schedule(self):
+        self.assertNotContains(self.get_fragment(live.Bus(1, at('12:55:00'))), '定刻')
 
     def test_no_bus_shows_the_no_info_message(self):
-        response = self.get_fragment((-1, '-'))
+        response = self.get_fragment()
         self.assertContains(response, '該当なし')
-        self.assertNotContains(response, '停前')
+        self.assertContains(response, 'count: 0, after: 0,')
 
-    def test_a_failed_scrape_renders_no_info_rather_than_a_500(self):
-        """htmx has no equivalent of the `axios.catch` that used to handle
-        this: a 500 would leave the stale fragment on screen and log a
-        traceback every ten seconds, per open tab."""
-        with patch('bustime.views.get_realtime_status',
-                   side_effect=OSError('tobus.jp unreachable')):
-            response = self.client.get(reverse('bustime:get_time_to_next_hana'))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, '該当なし')
+    def test_an_outage_says_so_rather_than_a_500(self):
+        self.assertContains(self.get_fragment(side_effect=live.NoLiveData), 'リアルタイム情報を取得できません')
+
+    def test_polls_share_one_lookup(self):
+        self.get_fragment(self.FIRST)
+        self.get_fragment(self.SECOND)
+        self.get_buses.assert_not_called()
 
     def test_the_fragment_is_not_a_whole_page(self):
-        self.assertNotContains(self.get_fragment((2, '6')), '<html')
+        self.assertNotContains(self.get_fragment(self.FIRST), '<html')

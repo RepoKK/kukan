@@ -1,18 +1,61 @@
-{# Polled every 10s by bustime_main.html, which owns the hx- attributes. #}
-<div class="hero-body has-background-warning is-warning">
-    {% if real_next_bus_stop == -1 %}
-    <p>接近情報: 該当なし</p>
-    {% else %}
-    <p>リアルタイム情報</p>
-    <p>接近情報：<span class="title">{{ real_next_bus_stop }}</span>停前</p>
-    {% if real_next_bus_stop == 0 %}
-    <p><span class="subtitle is-3">まもなく到着</span></p>
-    {% else %}
-    <p>
-        <span class="subtitle is-3">待ち時間：約</span>
-        <span class="title is-1">{{ real_next_bus_wait }}</span>
-        <span class="subtitle is-3">分</span>
-    </p>
-    {% endif %}
-    {% endif %}
+{% load l10n %}
+{% comment %}
+Polled every 10s by bustime_main.html, which owns the hx- attributes and the
+Alpine component: `now`, `clock`, `countdown`, `ago` and `live` are its own.
+Setting `live` is what makes its timetable rows give way to the buses here.
+{% endcomment %}
+<div x-init="live = { count: {{ buses|length }}, after: {{ after_ms|unlocalize }}, at: Date.now() }">
+    {% for item in buses %}
+    {% with bus=item.bus arrives=item.arrives_ms|unlocalize %}
+    <div class="hero-body{% if forloop.first %} has-background-warning{% endif %}">
+        <nav class="level is-mobile">
+            <div class="level-left">
+                <div class="level-item">
+                    <div class="block">
+                        <p>{% if forloop.first %}先発{% else %}次発{% endif %}</p>
+                        <p><span class="title is-4"><span x-text="clock({{ arrives }})"></span>ごろ</span></p>
+                        {% if bus.scheduled %}
+                        <p>定刻 {{ bus.scheduled|date:'H:i' }}{% if bus.minutes_late > 0 %}・<strong class="bus-late">{{ bus.minutes_late }}分遅れ</strong>{% elif bus.minutes_late < 0 %}・{{ bus.minutes_early }}分早い{% endif %}</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            <div class="level-right">
+                {% if bus.imminent %}
+                <span class="title is-3">まもなく</span>
+                {% else %}
+                <p class="level-item bus-about" x-show="{{ arrives }} - now >= 30000">約</p>
+                <span class="title countdown {% if forloop.first %}is-1{% else %}is-3{% endif %}"
+                      x-show="{{ arrives }} - now >= 30000" x-text="countdown({{ arrives }})"></span>
+                <span class="title is-3" x-show="{{ arrives }} - now < 30000">まもなく</span>
+                {% endif %}
+            </div>
+        </nav>
+        {% if forloop.first %}
+        <div class="bus-bar" aria-hidden="true">
+            {% for left in bar_stops %}
+            <span class="bus-stop{% if forloop.last %} is-ours{% endif %}" style="left: {{ left|unlocalize }}%"></span>
+            {% endfor %}
+            {% for item in buses %}
+            {% if forloop.first or item.on_bar %}
+            <span class="bus-icon mdi mdi-bus{% if forloop.first %} is-first{% endif %}" style="left: {{ item.left|unlocalize }}%"></span>
+            {% endif %}
+            {% endfor %}
+        </div>
+        <p class="bus-detail{% if bus.stops_away == 1 %} is-near{% endif %}">
+            <strong>{{ bus.passed }}</strong>を通過{% if item.passed_ms %}（<span x-text="ago({{ item.passed_ms|unlocalize }})"></span>）{% endif %}・あと{{ bus.stops_away }}停
+        </p>
+        <p x-cloak x-show="now - live.at > 45000">更新が止まっています（<span x-text="ago(live.at)"></span>の情報）</p>
+        {% endif %}
+    </div>
+    {% endwith %}
+    {% empty %}
+    <div class="hero-body has-background-warning">
+        {% if status == 'down' %}
+        <p>リアルタイム情報を取得できません。時刻表のみ表示しています。</p>
+        {% else %}
+        <p>接近情報: 該当なし</p>
+        {% endif %}
+    </div>
+    {% endfor %}
 </div>
