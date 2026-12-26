@@ -12,9 +12,7 @@ tobus.jp is down, the arrival is estimated from the timetable: the time the bus
 passed its last stop plus the scheduled time from there.
 """
 import datetime as dt
-import json
 import logging
-import pathlib
 import re
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
@@ -23,21 +21,15 @@ import requests
 from google.transit import gtfs_realtime_pb2
 from lxml import html
 
+from . import schedule
+
 logger = logging.getLogger(__name__)
 
 JST = ZoneInfo('Asia/Tokyo')
 
 POSITIONS_URL = 'https://api-public.odpt.org/api/v4/gtfs/realtime/ToeiBus'
 APPROACH_URL = 'https://tobus.jp/blsys/navi?LCD=&VCD=cresultrsi&ECD=aprslt&slst=1235'
-ROUTE = '122'  # 白６１
 TIMEOUT = 5
-
-# Rebuilt by tools/update_bus_schedule.py. Stops are nearest first, so an index
-# is also the number of stops left; 0 is 花園町 itself.
-_DATA = json.loads((pathlib.Path(__file__).parent / 'data' / 'shiro61.json').read_text(encoding='utf-8'))
-STOP_NAMES = [name for _, name in _DATA['stops']]
-STOP_INDEX = {stop_id: index for index, (stop_id, _) in enumerate(_DATA['stops'])}
-TRIPS = _DATA['trips']
 
 # A bus that has reported nothing for this long and that Toei does not predict
 # either is out of service or has lost its radio.
@@ -63,15 +55,17 @@ class Prediction:
 
 @dataclass(frozen=True)
 class Bus:
-    stops_away: int  # 1 once it has passed the stop before 花園町
+    stops_away: int  # to the last stop it passed: 1 for the one before 花園町
     arrives: dt.datetime
     scheduled: dt.datetime | None = None
     passed_at: dt.datetime | None = None
+    passed: str = ''
     imminent: bool = False
 
     @property
-    def passed(self):
-        return STOP_NAMES[self.stops_away]
+    def stops_between(self):
+        """The N of `N停前`: 0 once it has passed the stop before 花園町."""
+        return self.stops_away - 1
 
     @property
     def minutes_late(self):
@@ -83,15 +77,16 @@ class Bus:
         return -self.minutes_late
 
 
-def parse_positions(content):
+def parse_positions(content, stops):
     """{vehicle: Position} for the buses between 目白 and 花園町."""
+    index = {stop_id: number for number, (stop_id, _) in enumerate(stops)}
     feed = gtfs_realtime_pb2.FeedMessage()
     feed.ParseFromString(content)
     return {
-        bus.vehicle.id: Position(STOP_INDEX[bus.stop_id],
+        bus.vehicle.id: Position(index[bus.stop_id],
                                  dt.datetime.fromtimestamp(bus.timestamp, JST), bus.trip.trip_id)
         for bus in (entity.vehicle for entity in feed.entity)
-        if bus.trip.route_id == ROUTE and bus.stop_id in STOP_INDEX
+        if bus.trip.route_id == schedule.ROUTE and bus.stop_id in index
     }
 
 
@@ -122,7 +117,7 @@ def parse_predictions(content, now):
     return predictions
 
 
-def combine(positions, predictions, now):
+def combine(positions, predictions, timetable, now):
     """The buses still to come, nearest first.
 
     `predictions` is None when tobus.jp could not be read, which is not the
@@ -130,9 +125,10 @@ def combine(positions, predictions, now):
     minute before it arrives, and only then is it certainly imminent.
     """
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    names = [name for _, name in timetable['stops']]
     buses = []
     for car, at in positions.items():
-        times = TRIPS.get(at.trip, [])
+        times = timetable['trips'].get(at.trip, [])
         timed = at.stops_away < len(times)
         scheduled = midnight + dt.timedelta(minutes=times[0]) if timed else None
         predicted = (predictions or {}).get(car)
@@ -146,18 +142,19 @@ def combine(positions, predictions, now):
             arrives = max(arrives, now + dt.timedelta(minutes=at.stops_away - 1))
         else:
             continue
-        buses.append(Bus(at.stops_away, arrives, scheduled, at.passed_at,
+        buses.append(Bus(at.stops_away, arrives, scheduled, at.passed_at, names[at.stops_away],
                          imminent=at.stops_away == 1 and predictions is not None and not predicted))
-    buses += [Bus(p.stops_away, p.arrives) for car, p in predictions.items() if car not in positions] \
-        if predictions else []
+    buses += [Bus(p.stops_away, p.arrives, passed=names[p.stops_away])
+              for car, p in (predictions or {}).items() if car not in positions]
     return sorted(buses, key=lambda bus: (bus.stops_away, bus.arrives))
 
 
 def get_buses():
     now = dt.datetime.now(JST)
+    timetable = schedule.current()
     positions = predictions = None
     try:
-        positions = parse_positions(_fetch(POSITIONS_URL))
+        positions = parse_positions(_fetch(POSITIONS_URL), timetable['stops'])
     except Exception as e:
         logger.warning(f'Bus positions unavailable: {e}')
     try:
@@ -166,7 +163,7 @@ def get_buses():
         logger.warning(f'tobus.jp predictions unavailable: {e}')
     if positions is None and predictions is None:
         raise NoLiveData
-    return combine(positions or {}, predictions, now)
+    return combine(positions or {}, predictions, timetable, now)
 
 
 def _fetch(url):

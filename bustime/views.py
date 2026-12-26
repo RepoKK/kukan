@@ -10,7 +10,7 @@ from django.utils.decorators import method_decorator
 from django.views.generic import TemplateView
 from lxml import html
 
-from . import live
+from . import live, schedule
 
 # Every time in this module is a Tokyo wall-clock time: the timetable, the
 # realtime feed and the "is it hot" window are all published in JST. The host's
@@ -92,6 +92,7 @@ def get_time_to_next_hana(request):
             cache.set(CACHE_KEY, buses, CACHE_SECONDS)
         except live.NoLiveData:
             buses, down = [], True
+        schedule.refresh_if_due()
     bus = buses[0] if buses else None
     return render(request, 'bustime/_realtime.html', {
         'down': down,

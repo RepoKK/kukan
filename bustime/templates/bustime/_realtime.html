@@ -4,7 +4,7 @@ Polled every 10s by bustime_main.html, which owns the hx- attributes and the
 Alpine component: `now`, `clock`, `countdown`, `ago` and `updated` are its own.
 The first bus is shown in full, the one after it as an icon on the bar.
 {% endcomment %}
-<div class="hero-body has-background-warning is-warning" x-init="updated = Date.now()">
+<div class="hero-body has-background-warning is-warning bus-live" x-init="updated = Date.now()">
     {% if bus %}
     {% with arrives=arrives_ms|unlocalize %}
     <nav class="level is-mobile">
@@ -12,7 +12,7 @@ The first bus is shown in full, the one after it as an icon on the bar.
             <div class="level-item">
                 <div class="block">
                     <p>リアルタイム情報</p>
-                    <p><span class="title is-4"><span x-text="clock({{ arrives }})"></span>ごろ</span></p>
+                    <p><span class="title is-4"><span x-text="clock({{ arrives }})"></span>頃</span></p>
                     {% if bus.scheduled %}
                     <p>定刻 {{ bus.scheduled|date:'H:i' }}{% if bus.minutes_late > 0 %}・<strong class="bus-late">{{ bus.minutes_late }}分遅れ</strong>{% elif bus.minutes_late < 0 %}・{{ bus.minutes_early }}分早い{% endif %}</p>
                     {% endif %}
@@ -39,7 +39,7 @@ The first bus is shown in full, the one after it as an icon on the bar.
         {% endfor %}
     </div>
     <p class="bus-detail{% if bus.stops_away == 1 %} is-near{% endif %}">
-        <strong>{{ bus.stops_away }}停前</strong>・{{ bus.passed }}を通過{% if passed_ms %}（<span x-text="ago({{ passed_ms|unlocalize }})"></span>）{% endif %}
+        <strong>{{ bus.stops_between }}停前</strong>・{{ bus.passed }}を通過{% if passed_ms %}（<span x-text="ago({{ passed_ms|unlocalize }})"></span>）{% endif %}
     </p>
     <p x-cloak x-show="now - updated > 45000">更新が止まっています（<span x-text="ago(updated)"></span>の情報）</p>
     {% endwith %}

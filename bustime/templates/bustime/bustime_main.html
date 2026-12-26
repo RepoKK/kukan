@@ -93,12 +93,16 @@
             display: none;
         }
     }
+    .bus-live,
+    .bus-live :is(.title, strong:not(.bus-late)) {
+        color: #000;
+    }
     .bus-detail.is-near {
         padding: .4rem .75rem;
         background: #363636;
         color: #fff;
     }
-    .bus-detail.is-near strong {
+    .bus-live .bus-detail.is-near strong {
         color: inherit;
     }
     .bus-late {

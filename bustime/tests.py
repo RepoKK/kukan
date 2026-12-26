@@ -13,16 +13,18 @@ Times are frozen because the module compares against `datetime.now()`; without
 that these tests would pass or fail depending on the hour they ran.
 """
 import datetime as dt
+import io
 import os
-from unittest.mock import Mock, patch
+import zipfile
+from unittest.mock import MagicMock, Mock, patch
 
 from django.core.cache import cache
-from django.test import Client, SimpleTestCase, TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from freezegun import freeze_time
 from google.transit import gtfs_realtime_pb2
 
-from bustime import live
+from bustime import live, schedule
 
 FIXTURE_DIR = os.path.join(os.path.dirname(__file__), 'fixtures', 'Web')
 
@@ -191,7 +193,7 @@ SECOND = ('G743', '44201-1-37-161-1210', '0102-02', '12:53:28')
 THIRD = ('K254', '44201-1-37-161-1220', '0176-01', '12:52:21')
 
 
-class LiveBusesTest(SimpleTestCase):
+class LiveBusesTest(TestCase):
     def get_buses(self, positions=(LATE, SECOND, THIRD), page='realtime_hanazono_two_buses.html', now=NOW):
         """None for a source stands for one that cannot be reached."""
         def get(url, **kwargs):
@@ -241,7 +243,7 @@ class LiveBusesTest(SimpleTestCase):
         self.assertEqual(second.stops_away, 3)
 
     def test_a_trip_missing_from_the_schedule_keeps_its_prediction(self):
-        """After a timetable revision, until shiro61.json is rebuilt."""
+        """On the day of a timetable revision, until the new file is in."""
         buses = self.get_buses([('H951', 'new-trip', *LATE[2:]), ('K254', 'new-trip-2', *THIRD[2:])], page=(
             load_page('realtime_hanazono_two_buses.html')))
         self.assertEqual([(bus.stops_away, bus.scheduled) for bus in buses], [(1, None), (3, None)])
@@ -261,11 +263,71 @@ class LiveBusesTest(SimpleTestCase):
         with self.assertRaises(live.NoLiveData):
             self.get_buses(positions=None, page=None)
 
-    def test_the_schedule_file(self):
-        self.assertEqual(live.STOP_NAMES[:3], ['花園町', '市ヶ谷富久町', '曙橋'])
-        self.assertEqual(live.TRIPS[LATE[1]][0], 12 * 60 + 50)
-        for trip, times in live.TRIPS.items():
-            self.assertEqual(times, sorted(times, reverse=True), trip)
+
+def gtfs(trips=120, minute=0):
+    """A small GTFS file: `trips` buses over three stops, and another route."""
+    stops = ['0028-01', '0103-02', '1235-01', '0490-01']
+    calls = [f'T{n},{n // 60 + 6:02}:{n % 60:02}:00,x,{stop},{order}'
+             for n in range(minute, minute + trips) for order, stop in enumerate(stops, 1)]
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, 'w') as archive:
+        archive.writestr('stops.txt', '\ufeffstop_id,stop_name\n0028-01,曙橋\n0103-02,市ヶ谷富久町\n'
+                                      '1235-01,花園町\n0490-01,新宿一丁目北\n0999-01,他\n')
+        archive.writestr('trips.txt', 'route_id,trip_id\n099,OTHER\n122,ODD\n' + ''.join(
+            f'122,T{n}\n' for n in range(minute, minute + trips)))
+        archive.writestr('stop_times.txt', '\n'.join([
+            'trip_id,arrival_time,departure_time,stop_id,stop_sequence', 'OTHER,07:00:00,x,1235-01,1',
+            'ODD,07:00:00,x,0999-01,1', 'ODD,07:05:00,x,1235-01,2', *calls]) + '\n')
+    file.seek(0)
+    return file
+
+
+class ScheduleTest(TestCase):
+    def test_reading_the_gtfs_file(self):
+        data = schedule.read_gtfs(gtfs())
+        self.assertEqual(data['stops'], [['1235-01', '花園町'], ['0103-02', '市ヶ谷富久町'], ['0028-01', '曙橋']])
+        self.assertEqual(data['trips']['T61'], [7 * 60 + 1] * 3)
+        self.assertEqual(len(data['trips']), 120)
+        self.assertNotIn('ODD', data['trips'], 'a trip by another way')
+
+    def test_a_file_that_makes_no_sense_is_refused(self):
+        with self.assertRaises(ValueError):
+            schedule.read_gtfs(gtfs(trips=5))
+
+    def test_the_starting_copy(self):
+        data = schedule.current()
+        self.assertEqual([name for _, name in data['stops'][:3]], ['花園町', '市ヶ谷富久町', '曙橋'])
+        self.assertEqual(data['trips'][LATE[1]][0], 12 * 60 + 50)
+
+    def poll(self, moment, file=None):
+        """One poll of the page, with the background thread run in place."""
+        def run(target, daemon):
+            return Mock(start=target)
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.iter_content.return_value = [(file or gtfs()).getvalue()]
+        response.raise_for_status.side_effect = OSError('down') if file is False else None
+        with freeze_time(dt.datetime.fromisoformat(f'{moment}+09:00')), \
+                patch('bustime.schedule.threading.Thread', side_effect=run), \
+                patch('bustime.schedule.connection'), \
+                patch('bustime.schedule.requests.get', return_value=response) as get:
+            schedule.refresh_if_due()
+        return get.called
+
+    def test_fetched_once_a_day(self):
+        self.assertTrue(self.poll('2026-12-26 08:00:00'))
+        self.assertIn('T5', schedule.current()['trips'])
+        self.assertFalse(self.poll('2026-12-26 23:00:00'))
+        self.assertFalse(self.poll('2026-12-27 02:00:00'), 'before the new file is out')
+        self.assertTrue(self.poll('2026-12-27 04:01:00', gtfs(minute=200)))
+        self.assertNotIn('T5', schedule.current()['trips'])
+
+    def test_a_failure_keeps_the_old_copy_and_waits_an_hour(self):
+        self.poll('2026-12-26 08:00:00')
+        self.assertTrue(self.poll('2026-12-27 08:00:00', False))
+        self.assertIn('T5', schedule.current()['trips'])
+        self.assertFalse(self.poll('2026-12-27 08:30:00'))
+        self.assertTrue(self.poll('2026-12-27 09:01:00'))
 
 
 class BusTimeMainViewTest(TestCase):
@@ -366,12 +428,15 @@ class BusTimeMainViewTest(TestCase):
 class RealtimeFragmentTest(TestCase):
     """`get_time_to_next_hana` renders HTML for htmx to swap in."""
 
-    FIRST = live.Bus(1, at('12:55:00'), at('12:50:00'), at('12:53:11'))
-    SECOND = live.Bus(3, at('13:01:42'), at('13:00:00'), at('12:53:28'))
+    FIRST = live.Bus(1, at('12:55:00'), at('12:50:00'), at('12:53:11'), '市ヶ谷富久町')
+    SECOND = live.Bus(3, at('13:01:42'), at('13:00:00'), at('12:53:28'), '市谷仲之町交差点')
 
     def setUp(self):
         cache.clear()
         self.addCleanup(cache.clear)
+        refresh = patch('bustime.schedule.refresh_if_due')
+        self.refresh = refresh.start()
+        self.addCleanup(refresh.stop)
 
     def get_fragment(self, *buses, **kwargs):
         with patch('bustime.live.get_buses', return_value=list(buses), **kwargs) as self.get_buses:
@@ -381,7 +446,7 @@ class RealtimeFragmentTest(TestCase):
 
     def test_two_buses(self):
         response = self.get_fragment(self.FIRST, self.SECOND, self.SECOND)
-        self.assertContains(response, 'ごろ', count=1)
+        self.assertContains(response, '頃', count=1)
         self.assertContains(response, '定刻 12:50')
         self.assertNotContains(response, '13:00')
         self.assertContains(response, '5分遅れ')
@@ -395,11 +460,13 @@ class RealtimeFragmentTest(TestCase):
         self.assertNotContains(response, '市谷仲之町交差点')
 
     def test_the_last_stop_before_ours_stands_out(self):
-        self.assertContains(self.get_fragment(self.FIRST), 'is-near')
+        response = self.get_fragment(self.FIRST)
+        self.assertContains(response, 'is-near')
+        self.assertContains(response, '0停前')
         cache.clear()
         response = self.get_fragment(self.SECOND)
         self.assertNotContains(response, 'is-near')
-        self.assertContains(response, '3停前')
+        self.assertContains(response, '2停前')
 
     def test_a_second_bus_beyond_the_bar_has_no_icon(self):
         far = live.Bus(11, at('13:11:21'), at('13:10:00'), at('12:52:21'))
@@ -428,6 +495,7 @@ class RealtimeFragmentTest(TestCase):
         self.get_fragment(self.FIRST)
         self.get_fragment(self.SECOND)
         self.get_buses.assert_not_called()
+        self.refresh.assert_called_once()
 
     def test_the_fragment_is_not_a_whole_page(self):
         self.assertNotContains(self.get_fragment(self.FIRST), '<html')
