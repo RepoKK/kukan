@@ -39,8 +39,7 @@ BRUNCH_SYNC_KEY = env('BRUNCH_SYNC_KEY', 'dev')
 ANKI_ACCOUNTS = {
     'Ayumi': {'user': 'name@dom.com', 'password': 'pwd', 'backup': True},
     'Fred': {'user': 'name@dom.com', 'password': 'pwd', 'backup': True},
-    'Test2': {'user': 'fr_yjp-test@yahoo.co.jp', 'password': 'decktesting',
-              'backup': False}
+    'Test2': {'user': 'name@dom.com', 'password': 'pwd', 'backup': False},
 }
 
 # Present so `manage.py set_cron` can be exercised locally. It only ever prints
