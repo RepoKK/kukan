@@ -1,7 +1,7 @@
 # kukan
 
 Django site behind [kukanjiten.com](https://kukanjiten.com/) — Japanese kanji study material for
-the Kanken exam, plus an Anki sync pipeline and two bolted-on utilities (`bustime`, `tempmon`).
+the Kanken exam, plus an Anki sync pipeline and three bolted-on utilities (`bustime`, `tempmon`, `brunch`).
 Single self-hosted CentOS Stream 9 box, Apache in front of gunicorn, SQLite.
 Python 3.12, Django 6.1.
 
@@ -12,6 +12,7 @@ Python 3.12, Django 6.1.
 | `kukan` | The site proper: kanji, 四字熟語, 諺, example sentences, export to Anki |
 | `tempmon` | PlayStation session/temperature logger fed by a hardware sensor POSTing to `add_temp_point` |
 | `bustime` | Scrapes tobus.jp for the next bus; public, no login |
+| `brunch` | Read-only, searchable copy of GDash's ブランチ・外食 tables, sent from the PC |
 | `utils_django` | Reusable bits: `FBaseCommand` (locking + logging for cron commands), Dropbox helper |
 
 ## Running it
@@ -48,8 +49,8 @@ names the module); `set_cron` writes the module it ran under into each crontab l
 For dev, put real values in an uncommitted `.env` and use `uv run --env-file .env manage.py …`.
 
 **Every view requires a login unless it says otherwise.** `LoginRequiredMiddleware` denies by
-default; the entire public surface is the five `@login_not_required` markers (`add_temp_point`,
-both bustime views, `LoginView`, `LogoutView`). This replaced opting in per view, which had
+default; the entire public surface is the six `@login_not_required` markers (`add_temp_point`,
+`brunch.views.sync`, both bustime views, `LoginView`, `LogoutView`). This replaced opting in per view, which had
 silently failed twice — see `kukan/tests_access_control.py`.
 
 **`prod` has no fallbacks by design.** It replaced a `try: from settings_prod import * except
@@ -142,6 +143,22 @@ so it collapses bursts without blurring ordinary readings) and `FAILURE_COOLDOWN
 outage does not make every POST pay a network timeout). The token expires every few months;
 `/tempmon/psn_npsso_update/` shows the days remaining.
 
+## Brunch
+
+GDash, on the PC, owns the data and is the only place to edit it. `tools/push_brunch.py` runs on
+that PC and POSTs `restaurants.json` and `visits.json` to `/brunch/sync/` when they change, with
+`BRUNCH_SYNC_KEY` in the `X-Api-Key` header. `brunch/sync.py` then replaces both tables whole, so
+anything edited here is lost at the next sync. Rows GDash has not finished with (no id, no date)
+are left out and reported; a payload with no usable restaurant is refused.
+
+Search runs on `search_text`, filled in at sync time by `brunch.models.normalise`, which folds
+width, case and katakana/hiragana. Changing `normalise` therefore needs a
+`push_brunch.py --force` before old rows match.
+
+To send to the staging container, open its SSH tunnel, then
+`python tools/push_brunch.py https://localhost:8443 --insecure` with the key from
+`deploy/staging.env` in `BRUNCH_SYNC_KEY`.
+
 ## Frontend
 
 Server-rendered HTML plus HTMX + Alpine.js and Bulma 1.x. **Vue 2, Buefy, axios and
@@ -187,7 +204,7 @@ JavaScript build step and no `package.json` anywhere in the repo.
 - **`data-theme="light"` on `<html>` is load-bearing.** Bulma 1.x ships an automatic
   `prefers-color-scheme: dark`; Bulma 0.9.4 did not. Removing the attribute turns the whole
   site black for anyone whose OS is set to dark, with no stylesheet here having changed.
-- **`kukan/listview.py: FilteredListView`** serves all seven list pages. A normal request
+- **`kukan/listview.py: FilteredListView`** serves all nine list pages. A normal request
   gets the full page; an htmx one gets a fragment chosen on the `HX-Target` header —
   `ui/_filter_results.html` (filter bar *and* rows) when the filter form applies, or
   `ui/_table.html` (rows only) for a sort header or page link.

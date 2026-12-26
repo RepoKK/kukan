@@ -39,5 +39,6 @@ urlpatterns = [
          name='logout'),
     path('admin/', admin.site.urls),
     path('tempmon/', include('tempmon.urls')),
+    path('brunch/', include('brunch.urls')),
 ]
 urlpatterns += static(settings.CERT_URL, document_root=settings.CERT_ROOT)

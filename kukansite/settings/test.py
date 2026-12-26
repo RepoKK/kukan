@@ -36,6 +36,7 @@ SECURE_SSL_REDIRECT = False
 
 DROPBOX_TOKEN = 'test-dropbox-token'
 TEMPMON_API_KEY = 'test-api-key'
+BRUNCH_SYNC_KEY = 'test-sync-key'
 
 
 class NetworkBlockedInTests(RuntimeError):

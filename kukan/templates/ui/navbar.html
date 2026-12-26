@@ -76,6 +76,9 @@
                         常用漢字表
                     </a>
                     <hr class="navbar-divider">
+                    <a class="navbar-item" href="{% url 'brunch:visit_list' %}">
+                        {% icon 'silverware-fork-knife' size='is-small' %}　ブランチ
+                    </a>
                     <a class="navbar-item" href="{% url 'bustime:bustime_main' %}">
                         <img src="{% static 'bustime/favicon/favicon-16x16.png' %}" alt="BusTime">　BusTime
                     </a>

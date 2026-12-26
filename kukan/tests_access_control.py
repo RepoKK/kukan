@@ -40,6 +40,8 @@ PUBLIC_URL_NAMES = {
     # The sensor endpoint authenticates with a shared key in the body, not a
     # session. Covered in detail by tempmon.tests_api_contract.
     'tempmon:add_temp_point',
+    # Also a shared key, sent by a script on the PC. Covered by brunch.tests.
+    'brunch:sync',
 }
 
 # Every list view, by URL name. All are FilteredListView subclasses.
@@ -51,6 +53,8 @@ LIST_VIEW_URLS = [
     'kukan:test_result_list',
     'tempmon:session_list',
     'tempmon:game_list',
+    'brunch:visit_list',
+    'brunch:restaurant_list',
 ]
 
 

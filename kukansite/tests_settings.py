@@ -35,6 +35,7 @@ COMPLETE_PROD_ENV = {
     'KUKAN_DB_PATH': '/nonexistent/db.sqlite3',
     'DROPBOX_TOKEN': 'dbx',
     'TEMPMON_API_KEY': 'sensor',
+    'BRUNCH_SYNC_KEY': 'sync',
     'ANKI_AYUMI_USER': 'a@x.com',
     'ANKI_AYUMI_PASSWORD': 'p1',
     'ANKI_FRED_USER': 'f@x.com',

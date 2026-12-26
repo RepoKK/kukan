@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 # with the reason it is skipped rather than silently dropped.
 DEFAULT_SKIP = {
     'tempmon:add_temp_point': 'sensor endpoint, POSTs a JSON body',
+    'brunch:sync': 'POST only, needs the sync key',
     'kukan:get_goo': 'ajax endpoint, needs a word and calls goo.ne.jp',
     'kukan:get_similar_word': 'ajax endpoint, needs a word parameter',
     'kukan:get_yomi': 'ajax endpoint, needs a kanji parameter',

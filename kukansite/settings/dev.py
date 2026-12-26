@@ -34,6 +34,7 @@ INTERNAL_IPS = ['127.0.0.1']
 # attempting a PSN login at import time — do not replace it with ''.
 DROPBOX_TOKEN = env('DROPBOX_TOKEN', 0)
 TEMPMON_API_KEY = env('TEMPMON_API_KEY', '__dummy__')
+BRUNCH_SYNC_KEY = env('BRUNCH_SYNC_KEY', 'dev')
 
 ANKI_ACCOUNTS = {
     'Ayumi': {'user': 'name@dom.com', 'password': 'pwd', 'backup': True},

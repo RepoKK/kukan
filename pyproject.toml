@@ -102,7 +102,7 @@ ignore = [
 python-preference = "only-managed"
 
 [tool.ruff.lint.isort]
-known-first-party = ["kukan", "kukansite", "bustime", "tempmon", "utils_django"]
+known-first-party = ["kukan", "kukansite", "bustime", "tempmon", "brunch", "utils_django"]
 
 [tool.coverage.run]
 source = ["."]

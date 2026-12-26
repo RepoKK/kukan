@@ -1,0 +1,62 @@
+{% extends 'base_ext.html' %}
+{% load icons %}
+
+{% block title %}{{ list_title }}{% endblock %}
+
+{% block extra_head %}
+{% comment %}
+Without this a phone squeezes every column to a character or two. The table
+scrolls sideways instead, and only the long-text columns wrap.
+{% endcomment %}
+<style>
+    #results th, #results td { white-space: nowrap; }
+    {% for number in long_text_columns %}
+    #results td:nth-child({{ number }}) { white-space: normal; min-width: 15rem; }
+    {% endfor %}
+</style>
+{% endblock %}
+
+{% block content %}
+<nav class="level is-mobile mb-3">
+    <div class="level-left">
+        <h1 class="level-item title is-4">{{ list_title }}</h1>
+    </div>
+    {% if synced_at %}
+    <div class="level-right">
+        <p class="level-item has-text-grey is-size-7">{{ synced_at|date:"Y.m.d H:i" }} 更新</p>
+    </div>
+    {% endif %}
+</nav>
+
+{% comment %}
+Every control here is part of the filter form below, through `form=`: the
+search and the two page buttons all submit the chips along with the text. They
+stay outside #filter-results, so applying a chip does not redraw the box.
+
+The search comes first because Enter in the box presses the form's first submit
+button, and that has to be 検索 rather than a page button.
+{% endcomment %}
+<div class="is-flex is-flex-wrap-wrap is-justify-content-space-between mb-4" style="gap: 0.75rem">
+    <div class="field has-addons mb-0" style="flex: 1 1 16rem; max-width: 32rem">
+        <div class="control is-expanded">
+            <input class="input" type="search" name="{{ search_label }}" value="{{ search_value }}"
+                   form="filter-form" placeholder="店名・場所・ジャンル・コメント…" aria-label="{{ search_label }}">
+        </div>
+        <div class="control">
+            <button class="button is-primary" type="submit" form="filter-form" aria-label="{{ search_label }}">
+                {% icon 'magnify' %}
+            </button>
+        </div>
+    </div>
+    <div class="buttons has-addons mb-0">
+        {% url 'brunch:visit_list' as visits_url %}
+        {% url 'brunch:restaurant_list' as restaurants_url %}
+        <button class="button mb-0{% if request.path == visits_url %} is-primary is-selected{% endif %}"
+                type="submit" form="filter-form" formaction="{{ visits_url }}">訪問</button>
+        <button class="button mb-0{% if request.path == restaurants_url %} is-primary is-selected{% endif %}"
+                type="submit" form="filter-form" formaction="{{ restaurants_url }}">お店</button>
+    </div>
+</div>
+
+{% include 'ui/_filter_results.html' %}
+{% endblock %}

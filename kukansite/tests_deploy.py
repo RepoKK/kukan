@@ -342,7 +342,7 @@ class StagingParityTest(SimpleTestCase):
     # Everything in staging.env that would be a secret in production. Host
     # names, origins and paths are not secrets and are excluded; these are.
     SECRET_BEARING = ['DJANGO_SECRET_KEY', 'DROPBOX_TOKEN', 'TEMPMON_API_KEY',
-                      'ANKI_AYUMI_PASSWORD', 'ANKI_FRED_PASSWORD',
+                      'BRUNCH_SYNC_KEY', 'ANKI_AYUMI_PASSWORD', 'ANKI_FRED_PASSWORD',
                       'ANKI_TEST2_PASSWORD', 'ANKI_AYUMI_USER',
                       'ANKI_FRED_USER', 'ANKI_TEST2_USER']
 

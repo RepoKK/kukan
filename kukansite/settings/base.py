@@ -35,7 +35,8 @@ INSTALLED_APPS = [
     'kukan',
     'utils_django',
     'bustime',
-    'tempmon'
+    'tempmon',
+    'brunch',
 ]
 
 MIDDLEWARE = [

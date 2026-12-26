@@ -273,6 +273,7 @@ Fill in:
 | `KUKAN_DB_PATH` | `/home/fred/db/db.sqlite3`. Not the `db.sqlite3` in the checkout, which is an empty file |
 | `DROPBOX_TOKEN` | From the old `settings_prod.py` |
 | `TEMPMON_API_KEY` | **From the old settings, unchanged.** See the warning below |
+| `BRUNCH_SYNC_KEY` | **New.** Any long random string. The PC that sends the restaurant data keeps the same one in `~/.kukan/brunch_sync_key` |
 | `DJANGO_ADMINS` | Who gets error reports and the Anki summary. The addresses in `ADMINS` in the old `settings_prod.py`; empty sends nothing |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DJANGO_SERVER_EMAIL` | Optional. Copy whichever of these the old `settings_prod.py` sets (`DJANGO_SERVER_EMAIL` is its `SERVER_EMAIL`); the default is a mail server on this machine |
 | `ANKI_*_USER` / `ANKI_*_PASSWORD` | Three accounts: ayumi, fred, test2 |
