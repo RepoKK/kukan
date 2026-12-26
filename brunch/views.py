@@ -43,7 +43,6 @@ class BrunchListView(FilteredListView):
     template_name = 'brunch/list.html'
     paginate_by = 50
     search = FSearch()
-    long_text_fields = ()
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -51,9 +50,6 @@ class BrunchListView(FilteredListView):
         context['filters'] = [item for item in context['filters'] if item[0].label != label]
         for key in ('active_filter_labels', 'all_filter_labels'):
             context[key] = [item for item in context[key] if item != label]
-        context['long_text_columns'] = [
-            number for number, column in enumerate(context['columns'], 1)
-            if column['field'] in self.long_text_fields]
         context['search_label'] = label
         context['search_value'] = self.request.GET.get(label, '')
         context['synced_at'] = Restaurant.objects.aggregate(at=Max('synced_at'))['at']
@@ -63,7 +59,6 @@ class BrunchListView(FilteredListView):
 class VisitList(BrunchListView):
     model = Visit
     default_sort = '-date'
-    long_text_fields = ('comment',)
     list_title = 'ブランチ・外食'
     filters = [
         BrunchListView.search,
@@ -89,7 +84,6 @@ class VisitList(BrunchListView):
 class RestaurantList(BrunchListView):
     model = Restaurant
     default_sort = 'place'
-    long_text_fields = ('opening_hours', 'notes')
     list_title = 'ブランチ・外食'
     filters = [
         BrunchListView.search,

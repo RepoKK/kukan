@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import tempfile
 import urllib.error
 from unittest.mock import patch
@@ -215,11 +216,13 @@ class PagesTest(TestCase):
         self.assertLess(html.index('type="submit" form="filter-form" aria-label="検索"'),
                         html.index('formaction='))
 
-    def test_only_the_long_text_columns_wrap(self):
-        response = self.client.get(reverse('brunch:visit_list'))
-        self.assertEqual(response.context['long_text_columns'], [6])
-        response = self.client.get(reverse('brunch:restaurant_list'))
-        self.assertEqual(response.context['long_text_columns'], [7, 8])
+    def test_every_column_the_stylesheet_names_is_on_a_page(self):
+        css = (pathlib.Path(settings.BASE_DIR) / 'brunch/static/brunch/brunch.css').read_text(encoding='utf-8')
+        pages = ''.join(self.client.get(url).content.decode() for url in [
+            reverse('brunch:visit_list'), reverse('brunch:restaurant_list')])
+        for field in set(re.findall(r'data-field="(\w+)"', css)):
+            with self.subTest(field=field):
+                self.assertIn(f'<td data-field="{field}"', pages)
 
     def test_recorded_text_is_escaped(self):
         response = self.client.get(reverse('brunch:visit_list'))

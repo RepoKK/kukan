@@ -1,0 +1,53 @@
+/* Table columns, by the data-field attribute ui/_table.html puts on each cell. */
+
+@media screen and (min-width: 769px) {
+    .brunch-table th,
+    .brunch-table td { white-space: nowrap; }
+
+    .brunch-table td[data-field="name"],
+    .brunch-table td[data-field="store"],
+    .brunch-table td[data-field="genre"] { white-space: normal; min-width: 8rem; }
+
+    .brunch-table td[data-field="comment"],
+    .brunch-table td[data-field="opening_hours"],
+    .brunch-table td[data-field="notes"] { white-space: normal; min-width: 14rem; }
+}
+
+/* A phone has no room for six columns side by side: each row becomes a block,
+   short values on the first lines and long text below at full width. The
+   headings stay, as a wrapping row of sort links. */
+@media screen and (max-width: 768px) {
+    .brunch-table table,
+    .brunch-table thead,
+    .brunch-table tbody { display: block; }
+
+    .brunch-table tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 0.75rem;
+        padding: 0.6rem 0.25rem;
+        border-bottom: 1px solid var(--bulma-border);
+    }
+
+    /* .table.is-narrow to outweigh Bulma's own cell padding. */
+    .brunch-table .table.is-narrow th,
+    .brunch-table .table.is-narrow td { display: block; padding: 0; border: 0; text-align: left !important; }
+
+    .brunch-table td { color: var(--bulma-text-weak); overflow-wrap: anywhere; }
+
+    .brunch-table td[data-field="name"],
+    .brunch-table td[data-field="restaurant__name"] { font-weight: 600; }
+
+    .brunch-table td[data-field="name"],
+    .brunch-table td[data-field="comment"],
+    .brunch-table td[data-field="opening_hours"],
+    .brunch-table td[data-field="notes"] { flex: 0 0 100%; }
+
+    .brunch-table td[data-field="comment"],
+    .brunch-table td[data-field="notes"] { color: var(--bulma-text); }
+
+    /* These two mean nothing without their heading. */
+    .brunch-table td[data-field="visit_count"]::after { content: "回"; }
+    .brunch-table td[data-field="last_visit"]::before { content: "最終 "; }
+}

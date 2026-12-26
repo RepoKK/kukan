@@ -35,7 +35,7 @@
             {% for row, obj in rows %}
             <tr>
                 {% for column in columns %}
-                <td{% if column.type == 'numeric' %} class="has-text-right"{% elif column.type == 'bool' %} class="has-text-centered"{% endif %}>
+                <td data-field="{{ column.field }}"{% if column.type == 'numeric' %} class="has-text-right"{% elif column.type == 'bool' %} class="has-text-centered"{% endif %}>
                     {% if cell_overrides|get_item:column.field %}
                         {% include cell_overrides|get_item:column.field with obj=obj %}
                     {% elif column.type == 'bool' %}
