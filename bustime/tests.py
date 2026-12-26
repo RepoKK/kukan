@@ -193,6 +193,11 @@ SECOND = ('G743', '44201-1-37-161-1210', '0102-02', '12:53:28')
 THIRD = ('K254', '44201-1-37-161-1220', '0176-01', '12:52:21')
 
 
+# The same evening at 19:09:29, when the feed was one run behind for every bus.
+EVENING = [('H951', '44201-1-37-161-1820', '1566-02', '19:07:50'),
+           ('M425', '44201-1-37-161-1834', '1529-15', '19:08:56')]
+
+
 class LiveBusesTest(TestCase):
     def get_buses(self, positions=(LATE, SECOND, THIRD), page='realtime_hanazono_two_buses.html', now=NOW):
         """None for a source stands for one that cannot be reached."""
@@ -248,6 +253,27 @@ class LiveBusesTest(TestCase):
             load_page('realtime_hanazono_two_buses.html')))
         self.assertEqual([(bus.stops_away, bus.scheduled) for bus in buses], [(1, None), (3, None)])
         self.assertIsNone(buses[0].minutes_late)
+
+    def test_trip_numbers_that_lag_one_run_behind(self):
+        """What the feed said that evening. The second is the 19:35, on time."""
+        first, second = self.get_buses(EVENING, page=None, now='19:09:29')
+        self.assertEqual((first.scheduled, first.minutes_late), (at('19:19:00'), 4))
+        self.assertEqual((second.scheduled, second.minutes_late), (at('19:35:00'), 0))
+
+    def test_one_late_bus_among_punctual_ones_stays_late(self):
+        late = (*THIRD[:3], '13:01:21')
+        punctual = ('X002', '44201-1-37-161-1240', EVENING[1][2], '13:00:30')
+        first, second = self.get_buses([late, punctual], page=None, now='13:01:30')
+        self.assertEqual((first.scheduled, first.minutes_late), (at('13:10:00'), 10))
+        self.assertEqual((second.scheduled, second.minutes_late), (at('13:30:00'), 0))
+
+    def test_a_lone_bus_that_fits_two_runs_shows_no_schedule(self):
+        bus = self.get_buses(EVENING[:1], page=None, now='19:09:29')[0]
+        self.assertIsNone(bus.scheduled)
+        self.assertEqual(bus.arrives, at('19:23:50'))
+
+    def test_a_lone_bus_that_fits_one_run_keeps_it(self):
+        self.assertEqual(self.get_buses([LATE])[0].scheduled, at('12:50:00'))
 
     def test_a_silent_bus_is_ignored(self):
         self.assertEqual(self.get_buses([('X001', *SECOND[1:3], '12:30:00')], page=None), [])

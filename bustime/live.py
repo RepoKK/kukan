@@ -10,6 +10,8 @@ Two sources, joined on the vehicle number:
 The prediction is used where there is one. For buses further away, or when
 tobus.jp is down, the arrival is estimated from the timetable: the time the bus
 passed its last stop plus the scheduled time from there.
+
+The feed's trip numbers are not always right: see `scheduled_runs`.
 """
 import datetime as dt
 import logging
@@ -34,6 +36,9 @@ TIMEOUT = 5
 # A bus that has reported nothing for this long and that Toei does not predict
 # either is out of service or has lost its radio.
 SILENT = dt.timedelta(minutes=15)
+
+# How far ahead of its timetable a bus may be and still count as that run.
+MOST_EARLY = 2  # minutes
 
 
 class NoLiveData(Exception):
@@ -117,6 +122,47 @@ def parse_predictions(content, now):
     return predictions
 
 
+def scheduled_runs(positions, trips, now):
+    """{vehicle: scheduled minutes, as in the timetable}, and whether that is sure.
+
+    On the evening of 2026-12-26 the feed gave every bus of the line the trip
+    of the run before it. The 19:16 left on time, labelled 19:03, and a page
+    that believed it showed everything a quarter of an hour late.
+
+    So the buses are moved to later runs, all by the same number, as long as
+    none of them would then be ahead of its timetable. If they really are all a
+    whole interval late, this calls them punctual, and to somebody waiting they
+    are: a bus comes at each time in the timetable.
+
+    A bus that is alone may be either, and then it is not sure.
+    """
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    options = {}
+    for car, at in positions.items():
+        if at.trip not in trips or at.stops_away >= len(trips[at.trip]) or now - at.passed_at >= SILENT:
+            continue
+        # Trip ids read pattern-direction-timetable-departure, for example
+        # 44201-1-37-161-1820, where 37-161 is one of the Saturday timetables.
+        day = at.trip.split('-')[2:4]
+        options[car] = sorted(
+            times for trip, times in trips.items()
+            if trip.split('-')[2:4] == day and at.stops_away < len(times) and times[0] >= trips[at.trip][0])
+
+    def fits(moved):
+        return all(
+            moved < len(runs)
+            and (positions[car].passed_at - midnight) / dt.timedelta(minutes=1)
+            >= runs[moved][positions[car].stops_away] - MOST_EARLY
+            for car, runs in options.items())
+
+    moved = 0
+    while options and fits(moved + 1):
+        moved += 1
+    if len(options) == 1 and moved:
+        return {car: runs[0] for car, runs in options.items()}, False
+    return {car: runs[moved] for car, runs in options.items()}, True
+
+
 def combine(positions, predictions, timetable, now):
     """The buses still to come, nearest first.
 
@@ -126,17 +172,17 @@ def combine(positions, predictions, timetable, now):
     """
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     names = [name for _, name in timetable['stops']]
+    runs, sure = scheduled_runs(positions, timetable['trips'], now)
     buses = []
     for car, at in positions.items():
-        times = timetable['trips'].get(at.trip, [])
-        timed = at.stops_away < len(times)
-        scheduled = midnight + dt.timedelta(minutes=times[0]) if timed else None
+        times = runs.get(car)
+        scheduled = midnight + dt.timedelta(minutes=times[0]) if times and sure else None
         predicted = (predictions or {}).get(car)
         if at.stops_away == 0:
             continue
         if predicted:
             arrives = predicted.arrives
-        elif timed and now - at.passed_at < SILENT:
+        elif times:
             arrives = at.passed_at + dt.timedelta(minutes=times[0] - times[at.stops_away])
             # It cannot be here before it has covered the stops in between.
             arrives = max(arrives, now + dt.timedelta(minutes=at.stops_away - 1))
