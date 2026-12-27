@@ -35,7 +35,27 @@ class DataPoint:
             raise ValueError('Current time before Session time')
 
 
+class PlaySessionQuerySet(models.QuerySet):
+    def blips(self, before):
+        """Sessions of a single reading that ended before the given time.
+
+        When the PlayStation shuts down it often powers the sensor again for a
+        few seconds, which is enough for one reading under a new session time.
+        `before` is there because every session starts out looking like this.
+        """
+        return self.filter(duration__lt=PlaySession.BLIP_DURATION,
+                           end_time__lt=before)
+
+
 class PlaySession(models.Model):
+    #: Readings are 30 s apart, so a shorter session holds a single one.
+    BLIP_DURATION = dt.timedelta(seconds=5)
+    #: How long a blip is kept. The sensor sends what it could not deliver
+    #: later, usually at its next start, so the rest may still arrive.
+    BLIP_KEPT_FOR = dt.timedelta(days=1)
+
+    objects = PlaySessionQuerySet.as_manager()
+
     start_time = models.DateTimeField(verbose_name='Start time')
     end_time = models.DateTimeField(verbose_name='End time')
     start_temp = models.FloatField(verbose_name='Starting temperature')
@@ -82,6 +102,8 @@ class PlaySession(models.Model):
                 max_temp=pt.temperature,
                 data_points=pickle.dumps({pt.current_time: data})
             )
+            cls.objects.blips(
+                before=pt.session_time_dt - cls.BLIP_KEPT_FOR).delete()
         return session
 
     def get_time_per_game(self):

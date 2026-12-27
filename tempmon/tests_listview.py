@@ -153,6 +153,16 @@ class PlaySessionListContractTest(TempmonListTestBase):
                       'Start temperature']:
             self.assertContains(response, f'name="{label}"')
 
+    def test_a_single_reading_session_is_hidden_once_it_is_over(self):
+        self._session(timezone.now() - dt.timedelta(minutes=10), 0, 21.0)
+        self.assertEqual(self.pks('tempmon:session_list'),
+                         [self.short.pk, self.long.pk])
+
+    def test_a_session_that_has_just_started_is_shown(self):
+        started = self._session(timezone.now(), 0, 21.0)
+        self.assertEqual(self.pks('tempmon:session_list'),
+                         [started.pk, self.short.pk, self.long.pk])
+
     def test_list_title(self):
         response = self.client.get(reverse('tempmon:session_list'))
         self.assertEqual(response.context['list_title'], 'Play sessions')

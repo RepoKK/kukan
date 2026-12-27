@@ -272,6 +272,9 @@ JavaScript build step and no `package.json` anywhere in the repo.
 - **`add_temp_point` is a hardware contract.** The sensor firmware is not in this repo and has no
   retry buffer. Never change its URL, method, the `API_KEY` body key, the `{'result':'OK'}`
   response, `@csrf_exempt`, or the fact that it *always* returns 200 — even on error.
+- **Single-reading play sessions are noise**, from the console powering the sensor for a few
+  seconds as it shuts down. The sessions list hides them, and `PlaySession.add_point` deletes
+  those over a day old when a new session starts (`PlaySessionQuerySet.blips`).
 - **`PlaySession.data_points` is a pickled dict in a `BinaryField`.** Do not "clean it up".
 - **Model methods that emit HTML must keep using `format_html`.** `Kanji.basic_info2`,
   `Reading.get_list_ex2`, `Example.dictionary_link` and friends build anchors that

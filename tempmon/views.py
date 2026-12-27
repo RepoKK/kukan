@@ -167,6 +167,13 @@ class PlaySessionListView(TempMonViewMixin, FilteredListView):
         'start_temp', 'max_temp'
     ])
 
+    def get_queryset(self):
+        """Leave out the blips, but not a session that has just started."""
+        qry = super().get_queryset()
+        blips = PlaySession.objects.blips(
+            before=timezone.now() - timedelta(minutes=2))
+        return qry.exclude(pk__in=blips.values('pk'))
+
 
 class PlaySessionGraphView(LoginRequiredMixin, TempMonViewMixin, DetailView):
     model = PlaySession

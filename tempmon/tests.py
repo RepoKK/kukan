@@ -69,6 +69,32 @@ class TestPlaySessionModel(TestCase):
         self.assertEqual(ps.duration, dt.timedelta(seconds=30))
         self.assertEqual(ps.end_time.timestamp(), 1703644030)
 
+    def test_a_new_session_deletes_old_single_reading_ones(self):
+        start, day = 1703644000, 24 * 3600
+
+        def add(session_time, *offsets):
+            for offset in offsets:
+                PlaySession.add_point(DataPoint(
+                    session_time, session_time + offset, 22.5, 30.0, 10000.2))
+
+        def starts():
+            return sorted(int(s.start_time.timestamp())
+                          for s in PlaySession.objects.all())
+
+        real, blip = start, start + 100
+        add(real, 0, 30)
+        add(blip, 0)
+        # Within a day: kept, its other readings may still arrive
+        next_one = blip + day - 60
+        add(next_one, 0)
+        self.assertEqual(starts(), [real, blip, next_one])
+        # Only a new session cleans up, not every reading
+        add(next_one, day)
+        self.assertEqual(starts(), [real, blip, next_one])
+        later = blip + 2 * day
+        add(later, 0)
+        self.assertEqual(starts(), [real, next_one, later])
+
     def test_get_time_per_game(self):
         PsGame.objects.create(name='Game1', title_id='X1')
         PsGame.objects.create(name='Game2', title_id='X2')
