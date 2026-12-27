@@ -2,6 +2,7 @@ import logging
 import os
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 from django.conf import settings
 from django.core.management import BaseCommand, CommandError
@@ -90,10 +91,26 @@ class FBaseCommand(BaseCommand):
             self.root_logger.removeHandler(self.command_log_handler)
             self.command_log_handler = None
 
+    @staticmethod
+    def is_running(rec):
+        proc = Path('/proc')
+        if not proc.exists():
+            return True  # Not Linux, and no way to tell.
+        try:
+            # By name as well: the number may belong to another process by now.
+            return rec.cmd_name.encode() in (proc / str(rec.cmd_pid) / 'cmdline').read_bytes()
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+
     @contextmanager
     def command_lock(self, verbosity):
         rec = ManagementCommandRun.objects.first()
-        if rec:
+        if rec and not self.is_running(rec):
+            # Killed, or the server restarted under it: nothing removed the
+            # lock, which would block every later job, the backup included.
+            logger.error(f'Interrupted before it finished: {rec}. Running {self.cmd_name} all the same.')
+            rec.delete()
+        elif rec:
             logger.error(f'Failed to run {self.cmd_name}, '
                          f'already running command: {rec}')
             raise self.CommandInProgress(rec)

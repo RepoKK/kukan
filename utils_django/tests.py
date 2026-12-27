@@ -294,6 +294,24 @@ class TestFBaseCommand(TestCase, TestCaseMixin):
         except FBaseCommand.CommandInProgress as e:
             self.assertEqual(rec_expected_repr, repr(e.rec))
 
+    def test_the_lock_of_a_running_command_holds(self):
+        self.fs.create_file('/proc/1234/cmdline', contents='python\0manage.py\0test_cmd\0')
+        ManagementCommandRun.objects.create(cmd_name='test_cmd', cmd_pid=1234)
+        with self.assertRaises(FBaseCommand.CommandInProgress):
+            call_command(TestFBaseCommand.DummyCommand())
+        self.assertTrue(ManagementCommandRun.objects.exists())
+
+    def test_the_lock_of_a_killed_command_does_not(self):
+        """Pid 1234 is another program by now, and 1235 is nothing."""
+        self.fs.create_file('/proc/1234/cmdline', contents='httpd\0')
+        for pid in (1234, 1235):
+            with self.subTest(pid=pid):
+                ManagementCommandRun.objects.create(cmd_name='test_cmd', cmd_pid=pid)
+                with self.assertLogs('utils_django.management_command', 'ERROR') as logs:
+                    call_command(TestFBaseCommand.DummyCommand())
+                self.assertIn('Interrupted before it finished: Command test_cmd', logs.output[0])
+                self.assertFalse(ManagementCommandRun.objects.exists())
+
     def test_lock_exception(self):
         @TestFBaseCommand.MakeTestCmd()
         class Command(FBaseCommand):
