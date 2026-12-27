@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 import requests
+from django.core.cache import cache
 from google.transit import gtfs_realtime_pb2
 from lxml import html
 
@@ -43,6 +44,10 @@ SILENT = dt.timedelta(minutes=15)
 
 # How far ahead of its timetable a bus may be and still count as that run.
 MOST_EARLY = 2  # minutes
+# How long a bus that has gone from the tobus.jp page is still announced. Of
+# five timed on 2026-12-27, each came 14 to 18 seconds after it went. The feed
+# says so only some 30 seconds later.
+ARRIVING = dt.timedelta(seconds=20)
 
 
 class NoLiveData(Exception):
@@ -167,12 +172,12 @@ def scheduled_runs(positions, trips, now):
     return {car: runs[moved] for car, runs in options.items()}, True
 
 
-def combine(positions, predictions, timetable, now):
+def combine(positions, predictions, timetable, now, arrived=()):
     """The buses still to come, nearest first.
 
     `predictions` is None when tobus.jp could not be read, which is not the
-    same as its listing no buses: Toei drops a bus from the page about half a
-    minute before it arrives, and only then is it certainly imminent.
+    same as its listing no buses: Toei drops a bus from the page shortly
+    before it arrives, and only then is it certainly imminent.
     """
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
     names = [name for _, name in timetable['stops']]
@@ -182,7 +187,7 @@ def combine(positions, predictions, timetable, now):
         times = runs.get(car)
         scheduled = midnight + dt.timedelta(minutes=times[0]) if times and sure else None
         predicted = (predictions or {}).get(car)
-        if at.stops_away == 0:
+        if at.stops_away == 0 or car in arrived:
             continue
         if predicted:
             arrives = predicted.arrives
@@ -203,6 +208,22 @@ def combine(positions, predictions, timetable, now):
     return sorted(buses, key=lambda bus: (bus.stops_away, bus.arrives))
 
 
+def find_arrived(positions, predictions, now):
+    """The buses to stop announcing, though the feed still has them on the way."""
+    arrived = set()
+    for car, at in positions.items():
+        if at.stops_away != 1 or car in (predictions or {}):
+            continue
+        key = f'bustime:missing:{car}:{at.passed_at.timestamp():.0f}'
+        if predictions is not None:
+            cache.add(key, now, 60 * 60)
+        # Unknown if the page could not be read since the bus passed that stop.
+        missing_since = cache.get(key)
+        if missing_since and now - missing_since >= ARRIVING:
+            arrived.add(car)
+    return arrived
+
+
 def get_buses():
     now = dt.datetime.now(JST)
     timetable = schedule.current()
@@ -219,7 +240,8 @@ def get_buses():
         logger.warning(f'tobus.jp predictions unavailable: {e}')
     if positions is None and predictions is None:
         raise NoLiveData
-    return combine(positions or {}, predictions, timetable, now)
+    positions = positions or {}
+    return combine(positions, predictions, timetable, now, find_arrived(positions, predictions, now))
 
 
 def _fetch(url):

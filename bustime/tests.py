@@ -202,6 +202,10 @@ EVENING = [('H951', '44201-1-37-161-1820', '1566-02', '19:07:50'),
 
 
 class LiveBusesTest(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
     def get_buses(self, positions=(LATE, SECOND, THIRD), page='realtime_hanazono_two_buses.html', now=NOW):
         """None for a source stands for one that cannot be reached."""
         def get(url, **kwargs):
@@ -232,6 +236,16 @@ class LiveBusesTest(TestCase):
         bus = ('X001', *LATE[1:])
         self.assertTrue(self.get_buses([bus])[0].imminent)
         self.assertFalse(self.get_buses([bus], page=None)[0].imminent)
+
+    def test_a_bus_is_not_announced_for_long_after_the_page_dropped_it(self):
+        """It has come by then, but the feed says so only half a minute later."""
+        def stops_away(now, page=b'<table class="appListTbl"><tr><td></td></tr></table>'):
+            return [bus.stops_away for bus in self.get_buses([LATE, SECOND], page, now)]
+        self.assertEqual(stops_away('12:53:50', page=None), [1, 3])
+        self.assertEqual(stops_away('12:54:00'), [1, 3])
+        self.assertEqual(stops_away('12:54:19'), [1, 3])
+        self.assertEqual(stops_away('12:54:20'), [3])
+        self.assertEqual(stops_away('12:54:30', page=None), [3])
 
     def test_a_bus_that_has_passed_is_gone_even_if_the_page_still_lists_it(self):
         self.assertEqual([bus.stops_away for bus in self.get_buses([(*LATE[:2], '1235-01', NOW), SECOND])], [3])
