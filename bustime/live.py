@@ -11,6 +11,9 @@ The prediction is used where there is one. For buses further away, or when
 tobus.jp is down, the arrival is estimated from the timetable: the time the bus
 passed its last stop plus the scheduled time from there.
 
+The feed is also the slower of the two to notice that a bus has passed a stop,
+by half a minute or so. So the bus is where the source that has it nearer says.
+
 The feed's trip numbers are not always right: see `scheduled_runs`.
 """
 import datetime as dt
@@ -188,7 +191,11 @@ def combine(positions, predictions, timetable, now):
             arrives = max(arrives, now + dt.timedelta(minutes=at.stops_away - 1))
         else:
             continue
-        buses.append(Bus(at.stops_away, arrives, scheduled, at.passed_at, names[at.stops_away],
+        stops_away, passed_at = at.stops_away, at.passed_at
+        if predicted and predicted.stops_away < stops_away:
+            # The page does not say when it passed that stop.
+            stops_away, passed_at = predicted.stops_away, None
+        buses.append(Bus(stops_away, arrives, scheduled, passed_at, names[stops_away],
                          imminent=at.stops_away == 1 and predictions is not None and not predicted))
     buses += [Bus(p.stops_away, p.arrives, passed=names[p.stops_away])
               for car, p in (predictions or {}).items() if car not in positions]

@@ -242,6 +242,13 @@ class LiveBusesTest(TestCase):
         bus = self.get_buses([('X001', SECOND[1], SECOND[2], '12:45:00')], page=None)[0]
         self.assertEqual(bus.arrives, at('12:55:49'))
 
+    def test_the_page_may_see_a_bus_pass_a_stop_before_the_feed_does(self):
+        behind = ('H951', LATE[1], '0028-01', '12:51:04')
+        first = self.get_buses([behind, SECOND])[0]
+        self.assertEqual((first.stops_away, first.passed, first.passed_at), (1, '市ヶ谷富久町', None))
+        self.assertEqual((first.arrives, first.scheduled), (at('12:55:00'), at('12:50:00')))
+        self.assertFalse(first.imminent)
+
     def test_without_positions_the_page_alone_is_enough(self):
         first, second = self.get_buses(positions=None)
         self.assertEqual((first.stops_away, first.arrives, first.scheduled), (1, at('12:55:00'), None))
