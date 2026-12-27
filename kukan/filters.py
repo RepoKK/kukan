@@ -2,6 +2,7 @@ import collections
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 
+from django.core.exceptions import ValidationError
 from django.db.models import Max, Min, Q
 
 import kukan.jautils as jau
@@ -33,10 +34,15 @@ class FFilter(ABC):
         Filters that are up but unset are the normal state of the bar, so the
         empty case has to mean "no constraint" here rather than in each of the
         nine `add_to_query` implementations.
+
+        A value that makes no sense, from a mistyped address, matches nothing.
         """
         flt = request.GET.get(self.label, None)
         if flt:
-            qry = self.add_to_query(flt, qry)
+            try:
+                qry = self.add_to_query(flt, qry)
+            except (ValueError, TypeError, OverflowError, ValidationError):
+                qry = qry.none()
         return qry
 
     @abstractmethod
@@ -82,22 +88,28 @@ class FGenericMinMax(FFilter):
         self.field = field
         super().__init__(title, 'min-max')
 
+    def convert(self, value):
+        """From what is typed to what the column holds."""
+        return value
+
+    def exactly(self, value):
+        return {self.field: self.convert(value)}
+
     def add_to_query(self, flt, qry):
         flt_fct = qry.filter
         if flt[0:2] == "≠ ":
             flt_fct = qry.exclude
             flt = flt[2:]
         if '~' in flt:
-            flt = flt.split('~')
+            low, high = flt.split('~', 1)
             kwargs = {}
-            if flt[0] != '':
-                kwargs.update({self.field + '__gte': flt[0]})
-            if flt[1] != '':
-                kwargs.update({self.field + '__lte': flt[1]})
+            if low != '':
+                kwargs[self.field + '__gte'] = self.convert(low)
+            if high != '':
+                kwargs[self.field + '__lte'] = self.convert(high)
         else:
-            kwargs = {self.field: flt}
-        qry = flt_fct(**kwargs)
-        return qry
+            kwargs = self.exactly(flt)
+        return flt_fct(**kwargs)
 
 
 class FGenericDateRange(FFilter):

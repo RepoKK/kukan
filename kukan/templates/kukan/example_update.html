@@ -321,6 +321,11 @@ function exampleUpdate() {
                         window.toast('読み方の自動設定失敗', 'is-warning');
                         return;
                     }
+                    if (data.candidate.length !== this.readingData.length) {
+                        // The form in the sentence has other kanji than the word.
+                        window.toast('読み方の自動設定失敗', 'is-warning');
+                        return;
+                    }
                     this.readingSelected = blankForNull(data.candidate);
                 } catch (e) {
                     window.toast('読み方の自動設定失敗', 'is-danger');
@@ -330,7 +335,7 @@ function exampleUpdate() {
             async getDefinition(link = '') {
                 this.showCandidates = false;
                 try {
-                    const data = await getJson('/ajax/get_goo/', {
+                    const data = await getJson('/ajax/get_definition/', {
                         word: this.word, word_native: this.word_native, link: link,
                     });
                     if (data.definition) {

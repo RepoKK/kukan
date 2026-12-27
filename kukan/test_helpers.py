@@ -151,11 +151,8 @@ class FixWebKukan(FixWebContents):
         super().__init__('kukan')
 
     def store_page(self, link, name, subdir=None):
-        if not subdir:
-            if 'www.kanjipedia.jp' in link:
-                subdir = 'Kanjipedia'
-            elif 'dictionary.goo.ne.jp' in link:
-                subdir = 'Goo'
+        if not subdir and 'www.kanjipedia.jp' in link:
+            subdir = 'Kanjipedia'
         super().store_page(link, name, subdir)
 
 

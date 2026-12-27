@@ -1,19 +1,19 @@
 {% extends 'base_ext.html' %}
 {% load ja_tags %}
 
-{% block title %}諺の訂正{% endblock %}
+{% block title %}{% if kotowaza %}諺の訂正{% else %}諺の作成{% endif %}{% endblock %}
 
 {% block banner %}
 <section class="hero is-link is-hidden-mobile">
     <div class="hero-body">
         <div class="container">
-            <h2 class="title">諺の訂正</h2>
+            <h2 class="title">{% if kotowaza %}諺の訂正{% else %}諺の作成{% endif %}</h2>
         </div>
     </div>
 </section>
 <div class="container">
     <div class="notification is-primary is-hidden-tablet">
-        <strong>諺の訂正</strong>
+        <strong>{% if kotowaza %}諺の訂正{% else %}諺の作成{% endif %}</strong>
     </div>
 </div>
 {% endblock %}

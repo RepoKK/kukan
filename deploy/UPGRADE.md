@@ -429,12 +429,12 @@ want to update a lot of them.
 
 ### Why this release in particular
 
-Model methods that build HTML links were changed to escape their inputs, and
-their `href` attributes are now quoted where they previously were not.
-`Example.goo_link` and `Kanji.get_jukuji` both feed the `anki_Reading_Table`
+Model methods that build HTML links were changed to escape their inputs, their
+`href` attributes are now quoted, and the links go to コトバンク because goo辞書
+has closed. `Example.dictionary_link` and `Kanji.get_jukuji` both feed the `anki_Reading_Table`
 field, so **every kanji note that has examples will show as modified**.
 
-The change is additive — two characters per anchor, no note deleted — but it is
+Only the links change and no note is deleted, but it is
 a bulk field update and it should be watched rather than discovered.
 
 ### The procedure

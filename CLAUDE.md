@@ -274,7 +274,7 @@ JavaScript build step and no `package.json` anywhere in the repo.
   response, `@csrf_exempt`, or the fact that it *always* returns 200 — even on error.
 - **`PlaySession.data_points` is a pickled dict in a `BinaryField`.** Do not "clean it up".
 - **Model methods that emit HTML must keep using `format_html`.** `Kanji.basic_info2`,
-  `Reading.get_list_ex2`, `Example.goo_link` and friends build anchors that
+  `Reading.get_list_ex2`, `Example.dictionary_link` and friends build anchors that
   `kanji_detail.html` and `AnkiReadTable.html` render. They used string concatenation and
   returned plain `str`, which was invisible while Vue's `v-html` was the only consumer.
 - **`kukan/fixtures/`** holds a 26 MB and a 12 MB JSON fixture. Do not regenerate them — several

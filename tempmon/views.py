@@ -18,7 +18,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import DetailView, TemplateView, UpdateView
 
-from kukan.filters import FFilter, FGenericDateRange, FGenericMinMax, FGenericString
+from kukan.filters import FGenericDateRange, FGenericMinMax, FGenericString
 from kukan.listview import FilteredListView
 from kukan.views import TableData
 from tempmon.models import (
@@ -105,31 +105,20 @@ def add_temp_point(request):
         return JsonResponse({'result': f'Failure: {e}'})
 
 
-class FGenericMinMaxDurationMin(FFilter):
-    def __init__(self, title, field):
-        self.field = field
-        super().__init__(title, 'min-max')
+class FGenericMinMaxDurationMin(FGenericMinMax):
+    """Typed in minutes, stored as a timedelta."""
 
     @staticmethod
     def to_timedelta(val):
         return timedelta(minutes=int(val))
 
-    def add_to_query(self, flt, qry):
-        flt_fct = qry.filter
-        if flt[0:2] == "≠ ":
-            flt_fct = qry.exclude
-            flt = self.to_timedelta(flt[2:])
-        if '~' in flt:
-            flt = flt.split('~')
-            kwargs = {}
-            if flt[0] != '':
-                kwargs.update({self.field + '__gte': self.to_timedelta(flt[0])})
-            if flt[1] != '':
-                kwargs.update({self.field + '__lte': self.to_timedelta(flt[1])})
-        else:
-            kwargs = {self.field: flt}
-        qry = flt_fct(**kwargs)
-        return qry
+    def convert(self, value):
+        return self.to_timedelta(value)
+
+    def exactly(self, value):
+        # The lists show whole minutes, so 30 has to find 30 min 12 s.
+        return {self.field + '__gte': self.convert(value),
+                self.field + '__lt': self.convert(value) + timedelta(minutes=1)}
 
 
 class TempMonViewMixin:

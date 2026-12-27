@@ -837,7 +837,7 @@ class TestDefinitionFetching(TestCase):
     def get_kanjipedia_def(self, word):
         self.mock_get.return_value = FixWebKukan().load_page('Kanjipedia', 'def_' + word)
         link = self.mock_get.return_value.url.replace('https://www.kanjipedia.jp', '')
-        return self.client.get('/ajax/get_goo/', data={'word': word, 'word_native': '', 'link': link})
+        return self.client.get('/ajax/get_definition/', data={'word': word, 'word_native': '', 'link': link})
 
     def get_kanjipedia_def_string(self, word):
         return self.get_kanjipedia_def(word).json()['definition']

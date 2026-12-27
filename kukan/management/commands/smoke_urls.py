@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_SKIP = {
     'tempmon:add_temp_point': 'sensor endpoint, POSTs a JSON body',
     'brunch:sync': 'POST only, needs the sync key',
-    'kukan:get_goo': 'ajax endpoint, needs a word and calls goo.ne.jp',
+    'kukan:get_definition': 'ajax endpoint, needs a word and calls kanjipedia.jp',
     'kukan:get_similar_word': 'ajax endpoint, needs a word parameter',
     'kukan:get_yomi': 'ajax endpoint, needs a kanji parameter',
     'kukan:set_yomi': 'ajax endpoint, POST only',

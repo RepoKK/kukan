@@ -112,31 +112,28 @@ class ExampleRenderingTest(TestCase):
             self.example.get_url(),
             f'<a href="/example/{self.example.pk}/">閲覧</a>')
 
-    def test_goo_link_points_at_the_dictionary(self):
+    def test_dictionary_link_points_at_the_dictionary(self):
         self.assertEqual(
-            self.example.goo_link(),
-            '<a href="https://dictionary.goo.ne.jp/srch/all/閲覧/m0u/">閲覧</a>')
+            self.example.dictionary_link(),
+            '<a href="https://kotobank.jp/search?q=%E9%96%B2%E8%A6%A7">閲覧</a>')
 
-    def test_goo_link_strips_parenthesised_suffix_from_the_url_only(self):
+    def test_dictionary_link_strips_parenthesised_suffix_from_the_url_only(self):
         """'閲覧（する）' searches for 閲覧 but still displays the full word."""
         self.example.word = '閲覧（する）'
-        link = self.example.goo_link()
-        self.assertIn('/srch/all/閲覧/m0u/', link)
+        link = self.example.dictionary_link()
+        self.assertIn('?q=%E9%96%B2%E8%A6%A7"', link)
         self.assertIn('>閲覧（する）</a>', link)
 
-    def test_goo_link_is_empty_without_a_word(self):
+    def test_dictionary_link_is_empty_without_a_word(self):
         self.example.word = ''
-        self.assertEqual(self.example.goo_link(), '')
+        self.assertEqual(self.example.dictionary_link(), '')
 
-    def test_goo_link_exact_uses_a_different_search_mode(self):
-        """m1u rather than m0u, with Japanese label text."""
-        link = self.example.goo_link_exact()
-        self.assertIn('/m1u/', link)
-        self.assertIn('「閲覧」で一致する言葉を検索', link)
+    def test_the_labelled_link_says_where_it_goes(self):
+        self.assertIn('>「閲覧」をコトバンクで検索</a>', self.example.dictionary_link_labelled())
 
-    def test_goo_link_exact_is_empty_without_a_word(self):
+    def test_dictionary_link_labelled_is_empty_without_a_word(self):
         self.example.word = ''
-        self.assertEqual(self.example.goo_link_exact(), '')
+        self.assertEqual(self.example.dictionary_link_labelled(), '')
 
     def test_get_definition_html_renders_markdown(self):
         self.example.definition = 'これは **重要** です'
@@ -266,10 +263,10 @@ class ReadingExampleListTest(TestCase):
         self.assertEqual(self.reading.get_list_ex2(),
                          ' / ' + self.example.get_url())
 
-    def test_get_list_ex_anki_uses_goo_links(self):
+    def test_get_list_ex_anki_uses_dictionary_links(self):
         self.add_map(in_joyo_list=True)
         self.assertEqual(self.reading.get_list_ex_anki(),
-                         self.example.goo_link())
+                         self.example.dictionary_link())
 
     def test_get_list_ex_joins_with_an_ideographic_comma(self):
         second = Example.objects.create(word='閲する', yomi='ケミスル',
@@ -407,8 +404,8 @@ class HtmlEmittingModelMethodsTest(TestCase):
 
     def test_example_anchors_are_marked_safe(self):
         self.assertSafeHtml(self.example.get_url())
-        self.assertSafeHtml(self.example.goo_link())
-        self.assertSafeHtml(self.example.goo_link_exact())
+        self.assertSafeHtml(self.example.dictionary_link())
+        self.assertSafeHtml(self.example.dictionary_link_labelled())
 
     def test_definition_markdown_is_marked_safe(self):
         self.example.definition = 'これは **重要** です'
@@ -418,8 +415,8 @@ class HtmlEmittingModelMethodsTest(TestCase):
 
     def test_a_word_containing_markup_is_escaped_not_injected(self):
         self.example.word = '<script>alert(1)</script>'
-        for link in [self.example.get_url(), self.example.goo_link(),
-                     self.example.goo_link_exact()]:
+        for link in [self.example.get_url(), self.example.dictionary_link(),
+                     self.example.dictionary_link_labelled()]:
             with self.subTest(link=link):
                 self.assertNotIn('<script>', link)
                 self.assertIn('&lt;script&gt;', link)
@@ -428,7 +425,7 @@ class HtmlEmittingModelMethodsTest(TestCase):
         """The hrefs used to be unquoted, so escaping alone would not have
         been enough even once it was added."""
         self.example.word = 'x" onmouseover="alert(1)'
-        link = self.example.goo_link()
+        link = self.example.dictionary_link()
         self.assertNotIn('onmouseover="', link)
 
     def test_joined_example_lists_stay_safe(self):

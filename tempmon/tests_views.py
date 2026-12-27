@@ -78,37 +78,14 @@ class TestFGenericMinMaxDurationMin(TestCase):
     def test_open_ended_lower(self):
         self.assertMinutes('~30', [5, 30])
 
-    def test_only_range_forms_work_known_defect(self):
-        """KNOWN DEFECT, pinned rather than endorsed.
+    def test_an_exact_value_covers_its_whole_minute(self):
+        PlaySession.objects.filter(duration=dt.timedelta(minutes=30)).update(
+            duration=dt.timedelta(minutes=30, seconds=12))
+        self.assertMinutes('30', [30])
 
-        `add_to_query` here is a copy of `FGenericMinMax.add_to_query` with the
-        minutes-to-timedelta conversion bolted on, and the conversion landed in
-        the wrong two places:
-
-        * the '≠ ' branch converts before splitting on '~', so it calls
-          int() on the whole remainder ('30~90') and raises;
-        * the non-range branch passes the raw string to a DurationField
-          without converting at all.
-
-        Net effect: of the six input shapes the filter widget can produce, only
-        the three plain ranges work. Everything else is a 500 on
-        `/tempmon/session_list/` and `/tempmon/game_list/`:
-
-            '30'      -> AttributeError  (str has no attribute 'days')
-            '≠ 30'    -> TypeError       ('~' in timedelta)
-            '≠ 30~90' -> ValueError      (int('30~90'))
-
-        The fix is to mirror the base class — strip the prefix, split, then
-        convert each bound — but that is a behaviour change and belongs in its
-        own commit. This test turns red when someone makes it.
-        """
-        qry = PlaySession.objects.all()
-        with self.assertRaises(AttributeError):
-            list(self.flt.add_to_query('30', qry))
-        with self.assertRaises(TypeError):
-            list(self.flt.add_to_query('≠ 30', qry))
-        with self.assertRaises(ValueError):
-            list(self.flt.add_to_query('≠ 30~90', qry))
+    def test_exclusions(self):
+        self.assertMinutes('≠ 30', [5, 90, 240])
+        self.assertMinutes('≠ 30~90', [5, 240])
 
 
 class TestFormatDuration(TestCase):

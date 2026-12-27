@@ -1,11 +1,14 @@
 import logging
 from collections import defaultdict, deque
 from functools import reduce
+from urllib.parse import urlencode
 
+import requests
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
 from django.http import JsonResponse
+from django.shortcuts import redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.html import format_html
@@ -41,35 +44,24 @@ class Index(LoginRequiredMixin, generic.FormView):
 
     def form_valid(self, form):
         search = form.cleaned_data['search']
+        no_kana = search.translate(jau.kat2hir).translate(jau.hir2nul)
+        query = {}
         if 'yoji' in self.request.POST:
-            self.success_url = reverse('kukan:yoji_list')
-            if search != '':
-                if search.translate(jau.kat2hir).translate(jau.hir2nul) == '':
-                    self.success_url += '?読み=' + search + '_位含' + '&日課=日課に出る'
-                else:
-                    self.success_url += '?漢字=' + search + '&日課=日課に出る'
+            page = 'yoji_list'
+            if search:
+                query = {'漢字': search} if no_kana else {'読み': search + '_位含'}
+                query['日課'] = '日課に出る'
         elif 'kotowaza' in self.request.POST:
-            self.success_url = reverse('kukan:kotowaza_list')
-            if search != '':
-                self.success_url += '?諺=' + search
+            page, query = 'kotowaza_list', {'諺': search}
         elif 'example' in self.request.POST:
-            self.success_url = reverse('kukan:example_list')
-            if search != '':
-                self.success_url += '?単語=' + search
+            page, query = 'example_list', {'単語': search}
+        elif len(no_kana) == 1 and Kanji.objects.filter(kanji=no_kana).exists():
+            return redirect('kukan:kanji_detail', no_kana)
         else:
-            self.success_url = reverse('kukan:kanji_list')
-            if search != '':
-                search_no_kana = search.translate(jau.kat2hir).translate(jau.hir2nul)
-                if len(search_no_kana) == 1 and Kanji.objects.filter(kanji=search_no_kana).exists():
-                    self.success_url = reverse('kukan:kanji_detail', args=search_no_kana)
-                elif search_no_kana == '':
-                    self.success_url += '?読み=' + search.translate(jau.kat2hir) + '_位始_読両_常全'
-                else:
-                    self.success_url += '?漢字=' + search
-        return super().form_valid(form)
-
-    def get_success_url(self):
-        return self.success_url
+            page = 'kanji_list'
+            query = {'漢字': search} if no_kana else {'読み': search.translate(jau.kat2hir) + '_位始_読両_常全'}
+        url = reverse(f'kukan:{page}')
+        return redirect(f'{url}?{urlencode(query)}' if search else url)
 
 
 class StatsPage(LoginRequiredMixin, TemplateView):
@@ -234,7 +226,10 @@ class KanjiListFilter(FilteredListView):
         # filters directly on it. FilteredListView.get_queryset does not
         # know about this annotation, so it is fully overridden rather than
         # extended.
-        val_ex = Count('exmap', filter=~Q(exmap__example__sentence=''))
+        #
+        # distinct: the 読み filter joins the readings, and would count each
+        # example once per matching reading.
+        val_ex = Count('exmap', filter=~Q(exmap__example__sentence=''), distinct=True)
         qry = Kanji.objects.annotate(ex_num=val_ex)
         for flt in self.filters:
             qry = flt.filter(self.request, qry)
@@ -374,7 +369,7 @@ class KotowazaDetail(LoginRequiredMixin, generic.DetailView):
 
 
 class KotowazaCreate(LoginRequiredMixin, CreateView):
-    template_name = 'kukan/example_update.html'
+    template_name = 'kukan/kotowaza_update.html'
     model = Kotowaza
     form_class = KotowazaForm
     context_object_name = 'kotowaza'
@@ -432,7 +427,8 @@ def yoji_anki(request):
 
 @login_required
 def get_yomi(request):
-    word = request.GET.get('word', '')
+    # Example.create_exmap() goes by the form in the sentence as well.
+    word = request.GET.get('word_native') or request.GET.get('word', '')
     ex_id = request.GET.get('ex_id', None)
     readings_input = request.GET.get('reading_selected', '')
     kj_readings = defaultdict(deque)
@@ -451,12 +447,11 @@ def get_yomi(request):
             elif ex_map.reading:
                 kj_readings[ex_map.kanji.kanji].append((ex_map.reading.reading, ex_map.reading.pk))
 
-    joyo_members = {e.map_order: e
-                    for e in ExMap.objects.filter(example__pk=ex_id or -1, in_joyo_list=True).order_by('map_order')}
+    joyo_members, _lost = Example(pk=ex_id or -1).joyo_exmaps_per_kanji(word)
 
     readings_output = []
     list_of_reading_data = []
-    for idx, kj in enumerate(word):
+    for kj in word:
         try:
             kanji = Kanji.qget(kj)
         except Kanji.DoesNotExist:
@@ -475,10 +470,10 @@ def get_yomi(request):
             reading_data['selected'] = None
             readings_output.append(None)
 
-        ex_map_in_joyo = joyo_members.get(idx)
+        ex_map_in_joyo = joyo_members.get(len(list_of_reading_data))
         if ex_map_in_joyo:
             r = ExMap.ateji_option_disp if ex_map_in_joyo.is_ateji else ex_map_in_joyo.reading.reading
-            if r != reading_data['selected'] or ex_map_in_joyo.kanji.kanji != kj:
+            if r != reading_data['selected']:
                 raise ValueError('Readings in Joyo list are invariant')
             reading_data['joyo'] = True
         else:
@@ -499,9 +494,9 @@ def set_yomi(request):
 
 @login_required
 def get_similar_word(request):
-    word = request.GET.get('word', None)
+    word = request.GET.get('word', '')
     ex_id = request.GET.get('ex_id', None) or None
-    qry_sim = Example.objects.filter(word__contains=word).exclude(id=ex_id)
+    qry_sim = Example.objects.filter(word__contains=word).exclude(id=ex_id) if word else Example.objects.none()
     sim_count = qry_sim.count()
     if sim_count > 0:
         str_more = '、...' if sim_count > 5 else ''
@@ -517,7 +512,7 @@ def get_similar_word(request):
 
 
 @login_required
-def get_goo(request):
+def get_definition(request):
     word = request.GET.get('word_native', None)
     if word == '':
         word = request.GET.get('word', None)
@@ -525,12 +520,14 @@ def get_goo(request):
 
     logger.info(f'word: [{word}], link: [{link}]')
 
-    definition_word = DefinitionWordBase.from_link(link) if link else DefinitionWordBase.from_word(word)
-
-    if definition_word:
-        definition, yomi, candidates = definition_word.get_definition()
-    else:
-        definition, yomi, candidates = None, None, []
+    definition, yomi, candidates = None, None, []
+    try:
+        definition_word = DefinitionWordBase.from_link(link) if link else DefinitionWordBase.from_word(word)
+        if definition_word:
+            definition, yomi, candidates = definition_word.get_definition()
+    except requests.RequestException as e:
+        # The page then says that there is no definition.
+        logger.warning(f'Dictionary unavailable: {e}')
 
     data = {'definition': definition, 'reading': yomi, 'candidates': candidates if len(candidates) > 0 else ''}
 
@@ -554,9 +551,9 @@ class ExportView(LoginRequiredMixin, generic.FormView):
     success_url = reverse_lazy('kukan:export')
 
     def render_to_response(self, context, **response_kwargs):
-        if self.request.method == 'POST':
-            choice = self.request.POST.get('choice', None)
-            profile = self.request.POST.get('profile', None)
+        choice = self.request.POST.get('choice')
+        profile = self.request.POST.get('profile')
+        fields = context['form'].fields
+        if choice in dict(fields['type'].choices) and profile in dict(fields['profile'].choices):
             return ExporterAsResp(choice, profile).export()
-        else:
-            return super().render_to_response(context)
+        return super().render_to_response(context)

@@ -3,6 +3,7 @@ import json
 import logging
 import random
 import re
+from urllib.parse import urlencode
 
 import markdown
 from django.core.exceptions import ValidationError
@@ -29,6 +30,11 @@ def join_html(separator, parts):
     finished fragments.
     """
     return mark_safe(escape(separator).join(parts))
+
+
+def dictionary_link(word, text):
+    # Its search page, which exists for every word. The word pages do not.
+    return format_html('<a href="https://kotobank.jp/search?{}">{}</a>', urlencode({'q': word}), text)
 
 
 class Classification(models.Model):
@@ -181,9 +187,7 @@ class Kanji(models.Model):
             word = re.sub(r'（.*', '', jk)
             # TODO: just to be able to do the comparison with old data
             word = re.sub(r'（.*', '', word)
-            list_jukuji.append(format_html(
-                '<a href="https://dictionary.goo.ne.jp/srch/all/{}/m0u/">{}</a>',
-                word, jk))
+            list_jukuji.append(dictionary_link(word, jk))
         if not list_jukuji:
             return ''
         return format_html(
@@ -280,7 +284,7 @@ class Reading(models.Model):
 
     def get_list_ex_anki(self):
         return join_html('、', map(
-            Example.goo_link,
+            Example.dictionary_link,
             Example.objects.filter(exmap__reading=self,
                                    exmap__in_joyo_list=True)))
 
@@ -410,24 +414,13 @@ class Example(models.Model):
     def get_word_native(self):
         return str(self.word_native or self.word)
 
-    def goo_link(self):
-        link = ''
-        if self.word:
-            simple = re.sub(r'（.*）', '', str(self.word))
-            link = format_html(
-                '<a href="https://dictionary.goo.ne.jp/srch/all/{}/m0u/">{}</a>',
-                simple, self.word)
-        return link
+    def dictionary_link(self, text='{}'):
+        if not self.word:
+            return ''
+        return dictionary_link(re.sub(r'（.*）', '', str(self.word)), format_html(text, self.word))
 
-    def goo_link_exact(self):
-        link = ''
-        if self.word:
-            simple = re.sub(r'（.*）', '', str(self.word))
-            link = format_html(
-                '<a href="https://dictionary.goo.ne.jp/srch/all/{}/m1u/">'
-                '「{}」で一致する言葉を検索</a>',
-                simple, self.word)
-        return link
+    def dictionary_link_labelled(self):
+        return self.dictionary_link('「{}」をコトバンクで検索')
 
     def get_definition_html(self):
         # markdown() emits HTML by design; the input is the site owner's own
@@ -443,6 +436,30 @@ class Example(models.Model):
                  <= Kanken.objects.get(kyu='２級'))
                 and
                 (self.kanken >= Kanken.objects.get(kyu='準１級')))
+
+    def joyo_exmaps_per_kanji(self, word):
+        """
+        Which kanji of the word each reading from the Joyo list belongs to.
+
+        The imported ones are numbered by position in the word (節 in お節料理 is 1), those saved here by
+        position among its kanji (0).
+        :param word: the word as in the sentence
+        :return: dict of the index among the kanji of the word to its ExMap, list of those with no place left
+        """
+        in_db = set(Kanji.objects.filter(kanji__in=list(word)).values_list('kanji', flat=True))
+        kanjis = [(position, kj) for position, kj in enumerate(word) if kj in in_db]
+        placed, lost = {}, []
+        for exmap in ExMap.objects.filter(example=self, in_joyo_list=True).order_by('map_order'):
+            free = [index for index, (_, kj) in enumerate(kanjis)
+                    if kj == exmap.kanji_id and index not in placed]
+            by_position = [index for index in free if kanjis[index][0] == exmap.map_order]
+            if by_position:
+                placed[by_position[0]] = exmap
+            elif exmap.map_order in free:
+                placed[exmap.map_order] = exmap
+            else:
+                lost.append(exmap)
+        return placed, lost
 
     @transaction.atomic
     def create_exmap(self, reading_selected: list):
@@ -464,21 +481,11 @@ class Example(models.Model):
             raise AssertionError('Reading number mismatch')
 
         # Ensure we're not trying to change readings of a Joyo Kanji
-        joyo_exmaps = ExMap.objects.filter(example=self, in_joyo_list=True).order_by('map_order')
-        joyo_exmaps_per_order = {x.map_order: x for x in joyo_exmaps}
-        try:
-            for joyo_exmap in joyo_exmaps:
-                i = joyo_exmap.map_order
-                if joyo_exmap.is_ateji:
-                    reading_match = reading_selected[i] == f'Ateji_{joyo_exmap.kanji}'
-                else:
-                    reading_match = reading_selected[i] == str(joyo_exmap.reading.id)
-                if not (joyo_exmap.kanji.kanji == word[i] and reading_match):
-                    raise AssertionError
-        except (AssertionError, IndexError) as err:
+        joyo_exmaps_per_order, lost = self.joyo_exmaps_per_kanji(self.get_word_native())
+        if lost or any(reading_selected[i] != x.reading_key for i, x in joyo_exmaps_per_order.items()):
             logger.error(f'Trying to modify a Joyo reading for {self}({self.pk}); '
                          f'word: {word}, reading_selected: {reading_selected}')
-            raise AssertionError('Existing Joyo reading cannot be modified') from err
+            raise AssertionError('Existing Joyo reading cannot be modified')
 
         map_list = []
         for map_order, (kj, reading) in enumerate(zip(word, reading_selected, strict=False)):
@@ -486,6 +493,9 @@ class Example(models.Model):
 
             if map_order in joyo_exmaps_per_order:
                 ex_map = joyo_exmaps_per_order[map_order]
+                if ex_map.map_order != map_order:
+                    ex_map.map_order = map_order
+                    ex_map.save()
             elif reading[:6] == 'Ateji_':
                 ex_map, _create = self.exmap_set.get_or_create(kanji=kanji,
                                                                example=self,
@@ -544,6 +554,11 @@ class ExMap(models.Model):
 
     def __str__(self):
         return self.kanji.kanji + ' - ' + self.example.word
+
+    @property
+    def reading_key(self):
+        """As the edit page posts it."""
+        return f'Ateji_{self.kanji_id}' if self.is_ateji else str(self.reading_id)
 
 
 class Bunrui(models.Model):

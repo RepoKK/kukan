@@ -31,7 +31,7 @@ class DefinitionWordBase(ABC):
     @classmethod
     def from_word(cls, word):
         def_obj = None
-        for cl in ['DefinitionKanjipedia', 'DefinitionGoo']:
+        for cl in ['DefinitionKanjipedia']:
             o = cls.subclasses[cl][0](word)
             definition, yomi, candidates = o.get_definition()
             if definition or yomi or candidates:
@@ -129,53 +129,5 @@ class DefinitionKanjipedia(DefinitionWordBase):
             self.definition = self.definition.strip()
         except IndexError:
                 pass
-
-        return self.definition and self.yomi
-
-
-class DefinitionGoo(DefinitionWordBase):
-    word_link_regexp = r'/jn/\d+/meaning/m1u/.+/'
-    word_base_link = 'https://dictionary.goo.ne.jp'
-
-    def search_def(self):
-        link = f'https://dictionary.goo.ne.jp/srch/jn/{self.word}/m1u/'
-        page = requests.get(link, timeout=TIMEOUT)
-        logger.info(f'Search Goo: {link}')
-
-        tree = html.fromstring(page.content)
-        if tree.xpath('//*[@id="NR-main"]/section[1]/div/div[2]/div/div[2]/div'):
-            self.definition_page = tree
-        else:
-            for block in tree.xpath(
-                    '//*[@id="NR-main-in"]/section/div/div[2]/ul/li/p'):
-                self.candidates.append(
-                    {'word': block.text,
-                     'link': block.getparent().get('href')})
-
-    def parse_def(self):
-        tree = self.definition_page
-
-        block = tree.xpath('//*[@id="NR-main"]/section[1]/div/div[2]/div/div[2]/div')
-        text = html.tostring(block[0], encoding='unicode')
-        logger.info(text)
-        yomi = tree.xpath('//*[@id="NR-main"]/section[1]/div/div[2]/div/div[1]/h2')[0].text_content()
-        logger.info(yomi)
-        yomi = yomi[0:yomi.index('【')].replace('‐', '')
-        yomi = yomi.translate(jau.hir2kat)
-        yomi = yomi.replace('・', '')
-        yomi = re.sub('〔.*〕', '', yomi)
-
-        if text != '':
-            h = html2text.HTML2Text()
-            h.ignore_links = True
-            text = text.replace('<ol', '<ul')
-            text = h.handle(text)
-            text = re.sub(r' {2}\* \*\*(\d*)\*\*',
-                          lambda match: match.group(1).translate(jau.digit_ful2half) + '. ',
-                          text)
-            text = re.sub(r'__「(.*)の全ての意味を見る\n\n', '', text)
-
-            self.definition = text
-            self.yomi = yomi
 
         return self.definition and self.yomi

@@ -16,7 +16,7 @@ import kukan.jautils as jau
 from kukan.anki_dj import AnkiProfile
 from kukan.jautils import JpnText
 
-from .models import Example, Kanji, Kotowaza
+from .models import Example, Kanji, Kotowaza, Reading
 
 
 class SearchForm(Form):
@@ -32,9 +32,7 @@ class Kana(CharField):
 
     def to_python(self, value):
         """Normalize to Katakana."""
-        if value:
-            value = value.translate(self.translate_function).strip()
-        return value
+        return super().to_python(value).translate(self.translate_function).strip()
 
     def validate(self, value):
         """Check if value consists only of Kana."""
@@ -147,10 +145,14 @@ class KotowazaForm(BulmaModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        kotowaza = cleaned_data.get('kotowaza')
-        yomi = cleaned_data.get('yomi')
-        furigana = cleaned_data.get('furigana')
-        for error in JpnText.from_furigana_format(furigana, kotowaza, yomi).get_furigana_errors():
+        if not {'kotowaza', 'yomi', 'furigana'} <= cleaned_data.keys():
+            return  # One of them has an error of its own.
+        kotowaza, yomi, furigana = (cleaned_data[name] for name in ('kotowaza', 'yomi', 'furigana'))
+        try:
+            errors = JpnText.from_furigana_format(furigana, kotowaza, yomi).get_furigana_errors()
+        except ValueError as e:
+            errors = [f'振り仮名の形式が正しくない: {e}']
+        for error in errors:
             self.add_error('furigana',
                            ValidationError(_('%(error)s'),
                                            code='invalid',
@@ -158,7 +160,8 @@ class KotowazaForm(BulmaModelForm):
 
 
 class ExampleForm(BulmaModelForm):
-    reading_selected = CharField(label='reading_selected', max_length=100)
+    # Hidden on the page, so clean() reports what is wrong with it.
+    reading_selected = CharField(label='reading_selected', max_length=1000, required=False)
 
     class Meta:
         model = Example
@@ -166,7 +169,7 @@ class ExampleForm(BulmaModelForm):
                   'definition2', 'ex_kind', 'kotowaza']
         widgets = {
             'word': TextInput(attrs={'placeholder': '単語（漢字・仮名）', '@blur': 'onChangeWord'}),
-            'word_native': TextInput(attrs={'placeholder': '例文中の語形'}),
+            'word_native': TextInput(attrs={'placeholder': '例文中の語形', '@blur': 'loadReadings'}),
             'yomi': TextInput(attrs={'placeholder': '読み方（カタカナ）'}),
             'yomi_native': TextInput(attrs={'placeholder': '例文中の読み方（カタカナ）'}),
             'sentence': TextInput(attrs={'placeholder': '単語を含む例文を入力ください。'}),
@@ -201,22 +204,15 @@ class ExampleForm(BulmaModelForm):
 
     def clean(self):
         cleaned_data = super().clean()
-        sentence = cleaned_data.get('sentence')
+        if not {'word', 'word_native', 'sentence', 'reading_selected'} <= cleaned_data.keys():
+            return cleaned_data  # One of them has an error of its own.
+        sentence = cleaned_data['sentence']
         yomi = cleaned_data.get('yomi')
-        word = cleaned_data.get('word_native')
-        if word == '':
-            word = cleaned_data.get('word')
+        word = cleaned_data['word_native'] or cleaned_data['word']
 
-        reading_nb = 0
-        for kj in word:
-            if Kanji.objects.filter(kanji=kj).count() > 0:
-                reading_nb += 1
-        reading_selected = self.cleaned_data['reading_selected'].split(',')
-        if len(reading_selected) != reading_nb:
-            self.add_error('sentence',
-                           ValidationError(_('漢字と設定された読みの数が合わない'),
-                                           code='invalid',
-                                           ))
+        if not Kanji.objects.filter(kanji__in=list(cleaned_data['word'])).exists():
+            self.add_error('word', ValidationError(_('単語に漢字が含まれていない'), code='invalid'))
+        self.check_readings(word, cleaned_data['reading_selected'])
 
         if sentence != '':
             if word not in sentence:
@@ -240,7 +236,7 @@ class ExampleForm(BulmaModelForm):
                                    code='invalid',
                                    params={'word': word}))
 
-        if cleaned_data.get('ex_kind') == Example.JUKUICHI:
+        if cleaned_data.get('ex_kind') == Example.JUKUICHI and yomi is not None:
             if '・' not in word:
                 self.add_error('word',
                                ValidationError(
@@ -256,6 +252,25 @@ class ExampleForm(BulmaModelForm):
                                    params={'yomi': yomi}))
 
         return self.cleaned_data
+
+    def check_readings(self, word, reading_selected):
+        """Everything Example.create_exmap() would refuse with an exception."""
+        kanjis = [kj for kj in word if Kanji.objects.filter(kanji=kj).exists()]
+        selected = reading_selected.split(',') if reading_selected else []
+        if len(selected) != len(kanjis):
+            self.add_error('sentence',
+                           ValidationError(_('漢字と設定された読みの数が合わない'),
+                                           code='invalid',
+                                           ))
+            return
+        for kj, key in zip(kanjis, selected, strict=True):
+            if key != f'Ateji_{kj}' and not (
+                    key.isdecimal() and Reading.objects.filter(kanji=kj, id=key).exists()):
+                self.add_error(None, ValidationError(_('漢字「%(kj)s」の読みを選んでください。'),
+                                                     code='invalid', params={'kj': kj}))
+        joyo, lost = self.instance.joyo_exmaps_per_kanji(word) if self.instance.pk else ({}, [])
+        if lost or any(selected[index] != exmap.reading_key for index, exmap in joyo.items()):
+            self.add_error(None, ValidationError(_('常用漢字表の例の漢字と読みは変えられない。'), code='invalid'))
 
     @transaction.atomic
     def save(self, commit=True):
