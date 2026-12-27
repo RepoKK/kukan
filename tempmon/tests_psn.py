@@ -20,7 +20,9 @@ unreachable PlayStation Network was enough to lose one.
 import time
 from unittest.mock import MagicMock, patch
 
+import psnawp_api
 from django.test import SimpleTestCase, TestCase
+from freezegun import freeze_time
 from psnawp_api.core.psnawp_exceptions import (
     PSNAWPAuthenticationError,
     PSNAWPNotFoundError,
@@ -460,3 +462,62 @@ class ThreadSafetyTest(PsnClientTestCase):
             t.join()
 
         self.user.get_presence.assert_called_once()
+
+
+class OutageTest(TestCase):
+    """PSN being away must cost neither the site's threads nor a mail per reading."""
+
+    def setUp(self):
+        reset_psn()
+        self.addCleanup(reset_psn)
+        PsnApiKey.objects.update(code='a-real-looking-token')
+        patcher = patch('tempmon.psn.PSNAWP')
+        self.psnawp_cls = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.presence = self.psnawp_cls.return_value.user.return_value.get_presence
+
+    def test_every_request_gets_a_timeout(self):
+        with patch('requests.adapters.HTTPAdapter.send') as send:
+            psn_module.TimeoutAdapter().send(MagicMock(), timeout=None)
+        self.assertEqual(send.call_args.kwargs['timeout'], psn_module.TIMEOUT)
+
+    def test_the_library_still_has_the_session_we_change(self):
+        """It is not part of what the library documents."""
+        client = psnawp_api.PSNAWP('x' * 64)
+        psn_module.add_timeout(client)
+        adapter = client.authenticator.request_builder.session.get_adapter('https://ca.account.sony.com')
+        self.assertIsInstance(adapter, psn_module.TimeoutAdapter)
+
+    def test_a_login_without_a_network_is_tried_again_later(self):
+        login = self.psnawp_cls.return_value
+        with freeze_time('2026-12-27 12:00:00') as clock, self.assertLogs('tempmon.psn', 'ERROR') as logs:
+            self.psnawp_cls.side_effect = ConnectionError('no network')
+            self.assertFalse(get_psn().is_available)
+            clock.tick(psn_module.LOGIN_RETRY - 1)
+            self.assertFalse(get_psn().is_available)
+            self.psnawp_cls.assert_called_once()
+            clock.tick(2)
+            self.assertFalse(get_psn().is_available)
+            self.psnawp_cls.side_effect, self.psnawp_cls.return_value = None, login
+            clock.tick(psn_module.LOGIN_RETRY + 1)
+            self.assertTrue(get_psn().is_available)
+        self.assertEqual(len(logs.records), 1)
+
+    def test_nobody_waits_for_a_login_under_way(self):
+        with psn_module._lock:
+            self.assertFalse(get_psn().is_available)
+        self.assertTrue(get_psn().is_available)
+
+    def test_one_error_per_outage(self):
+        with freeze_time('2026-12-27 12:00:00') as clock:
+            for _ in range(2):
+                self.presence.side_effect = ConnectionError('gone')
+                with self.assertLogs('tempmon.psn', 'WARNING') as logs:
+                    for _ in range(30):
+                        self.assertEqual(get_psn().get_current_game(), NO_GAME)
+                        clock.tick(32)
+                self.assertEqual([r.levelname for r in logs.records].count('ERROR'), 1)
+                self.presence.side_effect, self.presence.return_value = None, presence()
+                clock.tick(psn_module.FAILURE_COOLDOWN)
+                get_psn().get_current_game()
+                clock.tick(psn_module.FAILURE_COOLDOWN)

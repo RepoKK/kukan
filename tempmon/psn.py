@@ -46,6 +46,10 @@ Two defences, both here rather than in the view:
   only thing this data is for.
 * `FAILURE_COOLDOWN` stops a PSN outage from making every single sensor POST
   wait for a network timeout.
+
+PSNAWP gives its requests no timeout. One that is never answered would hold the
+lock below for good, and the sensor would use up the site's threads within
+minutes, so `TimeoutAdapter` adds one.
 """
 import logging
 import threading
@@ -59,6 +63,7 @@ from psnawp_api.core.psnawp_exceptions import (
 )
 from psnawp_api.models.trophies.trophy_constants import PlatformType
 from pyrate_limiter import Duration, Rate
+from requests.adapters import HTTPAdapter
 
 from tempmon.models import PsGame, PsnApiKey
 
@@ -88,9 +93,41 @@ PRESENCE_TTL = 25
 # Seconds to stop calling PSN for after a failure.
 FAILURE_COOLDOWN = 300
 
+# Seconds before a login that failed for want of a network is tried again.
+LOGIN_RETRY = 300
+
+# Seconds to connect, and to wait for an answer.
+TIMEOUT = (5, 10)
+
 # Presence reports the platform as e.g. 'PS5'. PSNAWP 3.x requires a
 # PlatformType for `game_title`, where 1.3.3 did not take one at all.
 DEFAULT_PLATFORM = PlatformType.PS5
+
+
+class TimeoutAdapter(HTTPAdapter):
+    def send(self, request, stream=False, timeout=None, **kwargs):
+        return super().send(request, stream=stream, timeout=timeout or TIMEOUT, **kwargs)
+
+
+def add_timeout(psnawp):
+    psnawp.authenticator.request_builder.session.mount('https://', TimeoutAdapter())
+
+
+class Outage:
+    """Errors are mailed. One per outage is enough; a reading comes every 32 s."""
+
+    def __init__(self):
+        self.reported = False
+
+    def report(self, message):
+        logger.log(logging.WARNING if self.reported else logging.ERROR, message)
+        self.reported = True
+
+    def is_over(self):
+        self.reported = False
+
+
+_outage = Outage()
 
 
 class PsnUnavailable(RuntimeError):
@@ -125,10 +162,11 @@ class PsnClient:
             headers={'Accept-Language': 'ja', 'Country': 'JP'},
             rate_limit=PSN_RATE_LIMIT,
         )
-        logger.info('Logged into PSN')
+        add_timeout(self.psnawp)  # before the first request, which is the login
 
         self.client = self.psnawp.me()
         self.me = self.psnawp.user(account_id=self.client.account_id)
+        logger.info('Logged into PSN')
 
         self.presence_ttl = presence_ttl
         self.failure_cooldown = failure_cooldown
@@ -196,10 +234,12 @@ class PsnClient:
         sends, and a PSN problem must not cost a temperature reading.
         """
         try:
-            return self._current_game()
+            game = self._current_game()
         except Exception as e:
-            logger.error(f'Could not determine the current game: {e}')
+            _outage.report(f'Could not determine the current game: {e}')
             return NO_GAME
+        _outage.is_over()
+        return game
 
     def _current_game(self):
         status = self._fetch_presence()['basicPresence']
@@ -290,12 +330,20 @@ class NullPsnClient:
     module-level `psn` that was sometimes an object and sometimes None, and
     every use site that forgot the difference turned a PSN problem into a lost
     temperature reading.
+
+    `retry_after` is for a login that may work later. Without it the client
+    stays until a new token is saved.
     """
 
     is_available = False
 
-    def __init__(self, reason=''):
+    def __init__(self, reason='', retry_after=None):
         self.reason = reason
+        self.retry_at = None if retry_after is None else time.monotonic() + retry_after
+
+    @property
+    def is_worth_retrying(self):
+        return self.retry_at is not None and time.monotonic() >= self.retry_at
 
     def get_current_game(self):
         return NO_GAME
@@ -324,11 +372,21 @@ def get_psn():
     `NullPsnClient`, not None.
     """
     global _client
-    if _client is None:
-        with _lock:
-            if _client is None:
+    if _login_is_due():
+        # Whoever finds a login under way does without PSN rather than wait:
+        # there are four threads for the whole site.
+        if not _lock.acquire(blocking=False):
+            return _client or NullPsnClient('login under way')
+        try:
+            if _login_is_due():
                 _client = _build_client()
+        finally:
+            _lock.release()
     return _client
+
+
+def _login_is_due():
+    return _client is None or (isinstance(_client, NullPsnClient) and _client.is_worth_retrying)
 
 
 def reset_psn(client=None):
@@ -340,6 +398,7 @@ def reset_psn(client=None):
     global _client
     with _lock:
         _client = client
+        _outage.is_over()
 
 
 def _build_client():
@@ -349,8 +408,8 @@ def _build_client():
         # No database yet. Used to be a bare module-level except during
         # import; now it can only happen if something asks for PSN before
         # migrate has run.
-        logger.error(f'Cannot read the PSN token: {e}')
-        return NullPsnClient('no database')
+        _outage.report(f'Cannot read the PSN token: {e}')
+        return NullPsnClient('no database', LOGIN_RETRY)
 
     token = api_key.code if api_key else None
     if not token or token == DUMMY_TOKEN:
@@ -368,8 +427,9 @@ def build_client_from_token(token):
     try:
         return PsnClient(token)
     except PSNAWPAuthenticationError as e:
-        logger.error(f'Failed to login to PSN: {e}')
+        # The token itself was refused, so only a new one can help.
+        _outage.report(f'Failed to login to PSN: {e}')
         return NullPsnClient(f'authentication failed: {e}')
     except Exception as e:
-        logger.error(f'Failed to login to PSN: {e}')
-        return NullPsnClient(str(e))
+        _outage.report(f'Failed to login to PSN: {e}')
+        return NullPsnClient(str(e), LOGIN_RETRY)

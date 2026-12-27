@@ -266,10 +266,12 @@ LOGGING = {
         'level': 'DEBUG',
     },
     'loggers': {
-        'kukan': {
-            'handlers': ['default_file', 'mail_admins'],
-            'level': 'DEBUG',
-            'propagate': True,
-        },
+        # No handlers here: the root's get everything, and a second set wrote
+        # and mailed each message twice.
+        #
+        # At DEBUG the PlayStation library logs whole requests and responses,
+        # login tokens included. urllib3 logs addresses, which can hold a code.
+        'psnawp': {'level': 'WARNING'},
+        'urllib3': {'level': 'INFO'},
     },
 }
