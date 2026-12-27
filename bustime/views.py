@@ -5,13 +5,13 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth.decorators import login_not_required
-from django.core.cache import cache
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.views.generic import TemplateView
 from lxml import html
 
 from . import live, schedule
+from .shared_lookup import shared_lookup
 
 # Every time in this module is a Tokyo wall-clock time: the timetable, the
 # realtime feed and the "is it hot" window are all published in JST. The host's
@@ -82,16 +82,14 @@ def get_timetable(*args):
     Anyone can open the page, and there are four threads for the whole site. So
     a failure is remembered as well: visitors must not each wait for a timeout.
     """
-    key = f'bustime:timetable:{args[1]}'
-    cached = cache.get(key)
-    if cached is None:
+    def lookup():
         try:
-            cached = {'times': get_bus_time(*args)}
+            return {'times': get_bus_time(*args)}
         except Exception as e:
             logger.warning(f'tobus.jp timetable unavailable: {e}')
-            cached = {'times': None}
-        cache.set(key, cached, TIMETABLE_SECONDS)
-    return cached['times']
+            return {'times': None}
+
+    return shared_lookup(f'bustime:timetable:{args[1]}', TIMETABLE_SECONDS, lookup)['times']
 
 
 # bustime is a personal bus timetable with no user data, and is deliberately
@@ -107,15 +105,14 @@ def get_time_to_next_hana(request):
     The short cache is for the sources: however many tabs are open, each is
     read at most once per poll interval.
     """
-    cached = cache.get(CACHE_KEY)
-    if cached is None:
-        try:
-            cached = live.get_buses(), False
-        except live.NoLiveData:
-            cached = [], True
-        cache.set(CACHE_KEY, cached, CACHE_SECONDS)
+    def lookup():
         schedule.refresh_if_due()
-    buses, down = cached
+        try:
+            return live.get_buses(), False
+        except live.NoLiveData:
+            return [], True
+
+    buses, down = shared_lookup(CACHE_KEY, CACHE_SECONDS, lookup)
     bus = buses[0] if buses else None
     return render(request, 'bustime/_realtime.html', {
         'down': down,

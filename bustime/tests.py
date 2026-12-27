@@ -15,7 +15,9 @@ that these tests would pass or fail depending on the hour they ran.
 import datetime as dt
 import io
 import os
+import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock, Mock, patch
 
 from django.core.cache import cache
@@ -25,6 +27,7 @@ from freezegun import freeze_time
 from google.transit import gtfs_realtime_pb2
 
 from bustime import live, schedule
+from bustime.shared_lookup import shared_lookup
 
 FIXTURE_DIR = os.path.join(os.path.dirname(__file__), 'fixtures', 'Web')
 
@@ -581,3 +584,46 @@ class TimetablePageTest(TestCase):
             self.client.get(url)
             self.assertTrue(self.client.get(url).context['down'])
         get_buses.assert_called_once()
+
+
+class SharedLookupTest(TestCase):
+    """However slow Toei is, one visitor waits for it and not the whole site."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_who_comes_during_a_lookup_gets_the_previous_answer(self):
+        started, go_on = threading.Event(), threading.Event()
+
+        def slow():
+            started.set()
+            go_on.wait(10)
+            return 'new'
+
+        self.assertEqual(shared_lookup('test', 9, lambda: 'old'), 'old')
+        cache.delete('test')
+        with ThreadPoolExecutor(1) as pool:
+            first = pool.submit(shared_lookup, 'test', 9, slow)
+            started.wait(10)
+            self.assertEqual(shared_lookup('test', 9, self.fail), 'old')
+            go_on.set()
+            self.assertEqual(first.result(), 'new')
+        self.assertEqual(shared_lookup('test', 9, self.fail), 'new')
+
+    def test_a_failed_lookup_lets_the_next_one_try(self):
+        with self.assertRaises(ZeroDivisionError):
+            shared_lookup('test', 9, lambda: 1 / 0)
+        self.assertEqual(shared_lookup('test', 9, lambda: 'new'), 'new')
+
+    def test_the_two_sources_are_read_at_the_same_time(self):
+        both = threading.Barrier(2, timeout=10)
+
+        def fetch(_url):
+            both.wait()
+            raise OSError('down')
+
+        with patch('bustime.live._fetch', fetch), self.assertLogs('bustime.live', 'WARNING'), \
+                self.assertRaises(live.NoLiveData):
+            live.get_buses()
+        self.assertFalse(both.broken)

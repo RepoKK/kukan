@@ -19,6 +19,7 @@ The feed's trip numbers are not always right: see `scheduled_runs`.
 import datetime as dt
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -206,12 +207,14 @@ def get_buses():
     now = dt.datetime.now(JST)
     timetable = schedule.current()
     positions = predictions = None
+    with ThreadPoolExecutor(2) as pool:
+        feed, page = pool.submit(_fetch, POSITIONS_URL), pool.submit(_fetch, APPROACH_URL)
     try:
-        positions = parse_positions(_fetch(POSITIONS_URL), timetable['stops'])
+        positions = parse_positions(feed.result(), timetable['stops'])
     except Exception as e:
         logger.warning(f'Bus positions unavailable: {e}')
     try:
-        predictions = parse_predictions(_fetch(APPROACH_URL), now)
+        predictions = parse_predictions(page.result(), now)
     except Exception as e:
         logger.warning(f'tobus.jp predictions unavailable: {e}')
     if positions is None and predictions is None:
