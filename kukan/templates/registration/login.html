@@ -3,6 +3,14 @@
 
 {% block title %}ログイン{% endblock %}
 
+{% comment %}
+A phone takes the name and icon of an app from the page it is on, so on the way
+to the ブランチ pages it must not find the kanji site's.
+{% endcomment %}
+{% block favicon %}
+{% if next|slice:":8" == '/brunch/' %}{% include 'brunch/_icons.html' %}{% else %}{{ block.super }}{% endif %}
+{% endblock %}
+
 {% block extra_head %}
 <script defer src="{% static 'passkeys/passkeys.js' %}"></script>
 {% endblock %}

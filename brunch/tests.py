@@ -253,6 +253,12 @@ class PagesTest(TestCase):
             with self.subTest(icon=icon['src']):
                 self.assertTrue((manifest_path.parent / icon['src']).is_file())
 
+    def test_the_login_page_on_the_way_has_the_same_icons(self):
+        response = Client().get(reverse('brunch:visit_list'), follow=True)
+        self.assertContains(response, 'brunch/favicon/manifest.json')
+        self.assertNotContains(response, 'images/favicon')
+        self.assertContains(Client().get(reverse('login')), 'images/favicon/manifest.json')
+
     def test_every_static_file_the_pages_name_exists(self):
         html = self.client.get(reverse('brunch:visit_list')).content.decode()
         names = re.findall(r'/static/([^"?]+)', html)
