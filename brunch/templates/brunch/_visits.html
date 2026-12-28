@@ -11,7 +11,7 @@
             <i>{{ visit.restaurant.place }}</i>
         </summary>
         <div class="more">
-            {% if visit.comment %}<p>{{ visit.comment|linebreaksbr }}</p>{% endif %}
+            {% if visit.comment %}<p>{{ visit.comment_lines|linebreaksbr }}</p>{% endif %}
             <p class="small">{{ visit.kind }}{% if visit.kind and visit.restaurant.genre %}・{% endif %}{{ visit.restaurant.genre }}{% if visit.restaurant.store %}・{{ visit.restaurant.store }}{% endif %}</p>
             <p class="links"><a href="{{ visit.restaurant.get_absolute_url }}">お店の情報</a>
             <a href="{{ visit.restaurant.maps_link }}" target="_blank" rel="noopener noreferrer">地図</a></p>

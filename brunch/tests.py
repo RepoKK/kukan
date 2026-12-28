@@ -208,6 +208,20 @@ class PagesTest(TestCase):
             'HX-Request': 'true', 'HX-History-Restore-Request': 'true'})
         self.assertContains(restored, '<html')
 
+    def test_a_comment_has_a_line_for_each_part(self):
+        for comment, lines in [
+                ('お：紅茶；ぐ：珈琲', 'お：紅茶\nぐ：珈琲'),
+                ('お：紅茶・ぐ：珈琲', 'お：紅茶\nぐ：珈琲'),
+                ('ぐ：珈琲、お：紅茶', 'ぐ：珈琲\nお：紅茶'),
+                ('熱い; 甘い', '熱い\n甘い'),
+                ('お：トースト・卵；', 'お：トースト・卵'),
+                ('', '')]:
+            with self.subTest(comment=comment):
+                self.assertEqual(Visit(comment=comment).comment_lines, lines)
+        Visit.objects.filter(comment='メロンパフェ').update(comment='お：<i>；ぐ：桃')
+        for url in [reverse('brunch:visit_list'), reverse('brunch:restaurant_detail', args=[1])]:
+            self.assertContains(self.client.get(url), 'お：&lt;i&gt;<br>ぐ：桃')
+
     def test_recorded_text_is_escaped(self):
         response = self.client.get(reverse('brunch:visit_list'))
         self.assertContains(response, '100% &lt;b&gt;beef&lt;/b&gt;')

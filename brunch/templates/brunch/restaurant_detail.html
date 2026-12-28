@@ -21,7 +21,7 @@
         <div class="visit">
             <time datetime="{{ visit.date|date:'Y-m-d' }}">{{ visit.date|date:"Y.n.j" }}（{{ visit.date|date:"D" }}）</time>
             {% if visit.kind %}<i>{{ visit.kind }}</i>{% endif %}
-            {% if visit.comment %}<p>{{ visit.comment|linebreaksbr }}</p>{% endif %}
+            {% if visit.comment %}<p>{{ visit.comment_lines|linebreaksbr }}</p>{% endif %}
         </div>
         {% empty %}
         <p>結果ありません</p>

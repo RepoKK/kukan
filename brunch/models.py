@@ -91,3 +91,9 @@ class Visit(models.Model):
 
     def __str__(self):
         return f'{self.date} {self.restaurant}'
+
+    @property
+    def comment_lines(self):
+        """`comment` with a line for each part: お：…；ぐ：… is what each of two
+        people had. Some have ・ or 、 before the second name instead of ；."""
+        return re.sub(r'\s*(?:[;；]|[・、](?=[おぐ][：:]))\s*', '\n', self.comment).strip()
