@@ -165,6 +165,12 @@ class PagesTest(TestCase):
         self.assertContains(response, 'aria-label="デザート"')
         self.assertContains(response, 'aria-label="&lt;夜食&gt;"')
 
+    def test_an_opened_row_names_the_store_and_not_the_genre(self):
+        response = self.client.get(reverse('brunch:visit_list'))
+        self.assertContains(response, '<p class="small">高島屋</p>', count=2)
+        self.assertContains(response, 'class="small"', count=2)  # none without a store
+        self.assertNotContains(response, 'フルーツパーラー')
+
     def test_search_covers_the_visit_and_its_restaurant(self):
         for term, expected in [('メロン', ['2026-01-10']),
                                ('高島屋', ['2026-03-05', '2026-01-10']),
