@@ -1,67 +1,52 @@
 {% extends 'brunch/base.html' %}
-{% load icons %}
 
 {% block title %}{{ restaurant.name }}{% endblock %}
 
-{% block content %}
-<p class="mb-3"><a href="{% url 'brunch:restaurant_list' %}">{% icon 'arrow-left' size='is-small' %} ブランチ・外食</a></p>
-
-<h1 class="title is-4">{{ restaurant.name }}</h1>
-<p class="subtitle is-6 has-text-grey">{{ restaurant.location }}</p>
-
-<div class="is-flex is-flex-wrap-wrap is-align-items-center mb-5" style="gap: 0.5rem">
-    {% if restaurant.genre %}<span class="tag is-medium">{{ restaurant.genre }}</span>{% endif %}
-    {% if restaurant.url %}
-    <a class="button is-small" href="{{ restaurant.url }}" target="_blank" rel="noopener noreferrer">
-        {% icon 'web' size='is-small' %}<span>ウェブサイト</span></a>
-    {% endif %}
-    <a class="button is-small" href="{{ restaurant.maps_link }}" target="_blank" rel="noopener noreferrer">
-        {% icon 'google-maps' size='is-small' %}<span>地図</span></a>
-</div>
-
-<div class="columns is-variable is-6">
-    <div class="column">
-        <h2 class="title is-5">情報</h2>
-        <dl class="mb-5">
-            {% if restaurant.address %}<dt><strong>住所</strong></dt><dd class="mb-2">{{ restaurant.address }}</dd>{% endif %}
-            {% if restaurant.opening_hours %}<dt><strong>営業時間</strong></dt><dd class="mb-2">{{ restaurant.opening_hours|linebreaksbr }}</dd>{% endif %}
-            {% if restaurant.notes %}<dt><strong>メモ</strong></dt><dd class="mb-2">{{ restaurant.notes|linebreaksbr }}</dd>{% endif %}
+{% block body %}
+<header class="top shop">
+    {% include 'brunch/_parfait.html' %}
+    <p><a href="{% url 'brunch:visit_list' %}">← ブランチ</a></p>
+    <h1>{{ restaurant.name }}</h1>
+    <p>{{ restaurant.location }}</p>
+    {% if restaurant.genre %}<p class="small">{{ restaurant.genre }}</p>{% endif %}
+    <p class="links">
+        {% if restaurant.url %}<a href="{{ restaurant.url }}" target="_blank" rel="noopener noreferrer">ウェブサイト</a>{% endif %}
+        <a href="{{ restaurant.maps_link }}" target="_blank" rel="noopener noreferrer">地図</a>
+    </p>
+</header>
+<main>
+    <section class="card">
+        <h2>訪問（{{ visits|length }}回）</h2>
+        {% for visit in visits %}
+        <div class="visit">
+            <time datetime="{{ visit.date|date:'Y-m-d' }}">{{ visit.date|date:"Y.n.j" }}（{{ visit.date|date:"D" }}）</time>
+            {% if visit.kind %}<i>{{ visit.kind }}</i>{% endif %}
+            {% if visit.comment %}<p>{{ visit.comment|linebreaksbr }}</p>{% endif %}
+        </div>
+        {% empty %}
+        <p>結果ありません</p>
+        {% endfor %}
+    </section>
+    {% if restaurant.address or restaurant.opening_hours or restaurant.notes or restaurant.photo_image %}
+    <section class="card">
+        <h2>情報</h2>
+        {% if restaurant.photo_image %}<img src="{{ restaurant.photo_image }}" alt="{{ restaurant.name }}" loading="lazy">{% endif %}
+        <dl>
+            {% if restaurant.address %}<dt>住所</dt><dd>{{ restaurant.address }}</dd>{% endif %}
+            {% if restaurant.opening_hours %}<dt>営業時間</dt><dd>{{ restaurant.opening_hours|linebreaksbr }}</dd>{% endif %}
+            {% if restaurant.notes %}<dt>メモ</dt><dd>{{ restaurant.notes|linebreaksbr }}</dd>{% endif %}
         </dl>
-        {% if restaurant.photo_image %}
-        <img class="mb-5" src="{{ restaurant.photo_image }}" alt="{{ restaurant.name }}" loading="lazy"
-             style="max-height: 220px">
-        {% endif %}
-    </div>
+    </section>
+    {% endif %}
     {% for route in restaurant.routes %}
-    <div class="column">
-        <h2 class="title is-5">{{ route.origin }}からの行き方</h2>
-        <ol class="ml-5">
+    <section class="card">
+        <h2>{{ route.origin }}からの行き方</h2>
+        <ol>
             {% for leg in route.legs %}
-            <li class="mb-2">
-                {% for part in leg %}{% if forloop.first %}<strong>{{ part }}</strong>{% else %}
-                <span class="tag">{{ part }}</span>{% endif %}{% endfor %}
-            </li>
+            <li>{% for part in leg %}{% if forloop.first %}<b>{{ part }}</b>{% else %} <i>{{ part }}</i>{% endif %}{% endfor %}</li>
             {% endfor %}
         </ol>
-    </div>
+    </section>
     {% endfor %}
-</div>
-
-<h2 class="title is-5">訪問（{{ visits|length }}回）</h2>
-<div class="table-container brunch-table brunch-visits">
-<table class="table is-striped is-narrow is-fullwidth">
-    <thead><tr><th>日付</th><th>種類</th><th>コメント</th></tr></thead>
-    <tbody>
-        {% for visit in visits %}
-        <tr>
-            <td data-field="date">{{ visit.date|date:"Y.m.d" }}</td>
-            <td data-field="kind">{{ visit.kind }}</td>
-            <td data-field="comment">{{ visit.comment }}</td>
-        </tr>
-        {% empty %}
-        <tr><td colspan="3" class="has-text-centered has-text-grey">結果ありません</td></tr>
-        {% endfor %}
-    </tbody>
-</table>
-</div>
+</main>
 {% endblock %}

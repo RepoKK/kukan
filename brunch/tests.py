@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.contrib.staticfiles import finders
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
@@ -144,16 +145,18 @@ class PagesTest(TestCase):
     def setUp(self):
         self.client.force_login(self.user)
 
-    def visits(self, **params):
-        response = self.client.get(reverse('brunch:visit_list'), params)
-        return [visit.pk and str(visit.date) for visit in response.context['object_list']]
-
-    def names(self, **params):
-        response = self.client.get(reverse('brunch:restaurant_list'), params)
-        return [restaurant.name for restaurant in response.context['object_list']]
+    def visits(self, q=''):
+        response = self.client.get(reverse('brunch:visit_list'), {'q': q})
+        return [str(visit.date) for visit in response.context['visits']]
 
     def test_visits_are_newest_first(self):
         self.assertEqual(self.visits(), ['2026-03-05', '2026-02-01', '2026-01-10'])
+
+    def test_visits_are_grouped_by_month(self):
+        response = self.client.get(reverse('brunch:visit_list'))
+        for month in ['2026年3月', '2026年2月', '2026年1月']:
+            self.assertContains(response, f'<h2>{month}</h2>', count=1, html=True)
+        self.assertContains(response, '<time datetime="2026-03-05">5<span>木</span></time>', html=True)
 
     def test_search_covers_the_visit_and_its_restaurant(self):
         for term, expected in [('メロン', ['2026-01-10']),
@@ -162,84 +165,67 @@ class PagesTest(TestCase):
                                ('デザート', ['2026-03-05']),
                                ('なし', [])]:
             with self.subTest(term=term):
-                self.assertEqual(self.visits(検索=term), expected)
+                self.assertEqual(self.visits(term), expected)
 
     def test_search_ignores_kana_width_and_case(self):
         for term in ['たかの', 'タカノ', 'ﾀｶﾉ']:
             with self.subTest(term=term):
-                self.assertEqual(self.names(検索=term), ['タカノ'])
+                self.assertEqual(self.visits(term), ['2026-03-05', '2026-01-10'])
         for term in ['cafe', 'ＣＡＦＥ', 'Morning']:
             with self.subTest(term=term):
-                self.assertEqual(self.names(検索=term), ['Good Morning Cafe'])
+                self.assertEqual(self.visits(term), ['2026-02-01'])
 
     def test_every_word_must_match(self):
-        self.assertEqual(self.names(検索='新宿　焼肉'), ['叙々苑'])
-        self.assertEqual(self.names(検索='新宿 カフェ'), [])
+        self.assertEqual(self.visits('新宿　メロン'), ['2026-01-10'])
+        self.assertEqual(self.visits('新宿 カフェ'), [])
 
     def test_like_wildcards_are_plain_text(self):
-        self.assertEqual(self.visits(検索='100%'), ['2026-02-01'])
-        self.assertEqual(self.visits(検索='1_0'), [])
+        self.assertEqual(self.visits('100%'), ['2026-02-01'])
+        self.assertEqual(self.visits('1_0'), [])
 
     def test_a_word_does_not_match_across_two_columns(self):
-        self.assertEqual(self.names(検索='宿高'), [])
+        self.assertEqual(self.visits('宿高'), [])
 
-    def test_search_and_filters_combine(self):
-        self.assertEqual(self.visits(検索='タカノ', 種類='ブランチ'), ['2026-01-10'])
-        self.assertEqual(self.visits(場所='新宿, 千駄ヶ谷', 日付='2026-02-01~'),
-                         ['2026-03-05', '2026-02-01'])
-        self.assertEqual(self.names(場所='新宿', ジャンル='焼肉'), ['叙々苑'])
+    def test_the_search_stays_in_the_box(self):
+        response = self.client.get(reverse('brunch:visit_list'), {'q': '"メロン"'})
+        self.assertContains(response, 'value="&quot;メロン&quot;"')
+        self.assertContains(response, '結果ありません')
 
-    def test_restaurants_show_how_often_and_when(self):
-        response = self.client.get(reverse('brunch:restaurant_list'), {'sort_by': '-visit_count'})
-        rows = [row for row, _ in response.context['rows']]
-        self.assertEqual([(row['visit_count'], row['last_visit']) for row in rows],
-                         [('2', '2026.03.05'), ('1', '2026.02.01'), ('0', '')])
-
-    def test_every_column_sorts_both_ways(self):
-        for name in ['brunch:visit_list', 'brunch:restaurant_list']:
-            url = reverse(name)
-            for column in self.client.get(url).context['columns']:
-                for sign in ['', '-']:
-                    with self.subTest(view=name, sort=sign + column['field']):
-                        response = self.client.get(url, {'sort_by': sign + column['field']})
-                        self.assertEqual(response.context['sort_by'], sign + column['field'])
-
-    def test_the_search_is_a_box_and_not_a_chip(self):
-        response = self.client.get(reverse('brunch:visit_list'), {'検索': 'タカノ'})
-        self.assertContains(response, 'type="search" name="検索" value="タカノ"')
-        self.assertNotIn('検索', response.context['all_filter_labels'])
-        self.assertNotIn('検索', response.context['active_filter_labels'])
-
-    def test_the_search_button_is_the_forms_first_submit_button(self):
-        """Enter in the box presses it; a page button there would navigate."""
-        html = self.client.get(reverse('brunch:visit_list')).content.decode()
-        self.assertLess(html.index('type="submit" form="filter-form" aria-label="検索"'),
-                        html.index('formaction='))
-
-    def test_every_column_the_stylesheet_names_is_on_a_page(self):
-        css = (pathlib.Path(settings.BASE_DIR) / 'brunch/static/brunch/brunch.css').read_text(encoding='utf-8')
-        pages = ''.join(self.client.get(url).content.decode() for url in [
-            reverse('brunch:visit_list'), reverse('brunch:restaurant_list')])
-        for field in set(re.findall(r'data-field="(\w+)"', css)):
-            with self.subTest(field=field):
-                self.assertIn(f'<td data-field="{field}"', pages)
+    def test_typing_fetches_only_the_rows(self):
+        url = reverse('brunch:visit_list')
+        rows = self.client.get(url, {'q': 'メロン'}, headers={'HX-Request': 'true'})
+        self.assertNotContains(rows, '<html')
+        self.assertContains(rows, '1件')
+        self.assertIn('HX-Request', rows['Vary'])
+        restored = self.client.get(url, headers={
+            'HX-Request': 'true', 'HX-History-Restore-Request': 'true'})
+        self.assertContains(restored, '<html')
 
     def test_recorded_text_is_escaped(self):
         response = self.client.get(reverse('brunch:visit_list'))
         self.assertContains(response, '100% &lt;b&gt;beef&lt;/b&gt;')
 
-    def test_lists_link_to_the_details(self):
-        for name in ['brunch:visit_list', 'brunch:restaurant_list']:
-            self.assertContains(self.client.get(reverse(name)), 'href="/brunch/restaurant/1/"')
+    def test_the_list_links_to_the_details(self):
+        self.assertContains(self.client.get(reverse('brunch:visit_list')),
+                            'href="/brunch/restaurant/1/"')
 
     def test_the_pages_stand_apart_from_the_kanji_site(self):
-        for url in [reverse('brunch:visit_list'), reverse('brunch:restaurant_list'),
+        for url in [reverse('brunch:visit_list'),
                     reverse('brunch:restaurant_detail', args=[1])]:
             with self.subTest(url=url):
                 response = self.client.get(url)
-                self.assertNotContains(response, 'class="navbar')
+                self.assertNotContains(response, 'navbar')
+                self.assertNotContains(response, 'bulma')
                 self.assertNotContains(response, 'images/favicon')
                 self.assertContains(response, 'brunch/favicon')
+
+    def test_every_static_file_the_pages_name_exists(self):
+        html = self.client.get(reverse('brunch:visit_list')).content.decode()
+        names = re.findall(r'/static/([^"?]+)', html)
+        self.assertTrue(any(name.endswith('.woff2') for name in names))
+        for name in names:
+            with self.subTest(name=name):
+                self.assertIsNotNone(finders.find(name))
 
     def test_details(self):
         response = self.client.get(reverse('brunch:restaurant_detail', args=[1]))

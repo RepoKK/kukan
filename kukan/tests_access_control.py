@@ -47,7 +47,7 @@ PUBLIC_URL_NAMES = {
     'passkeys:finish_login',
 }
 
-# Every list view, by URL name. All are FilteredListView subclasses.
+# Every list view, by URL name. All but brunch are FilteredListView subclasses.
 LIST_VIEW_URLS = [
     'kukan:kanji_list',
     'kukan:yoji_list',
@@ -57,7 +57,6 @@ LIST_VIEW_URLS = [
     'tempmon:session_list',
     'tempmon:game_list',
     'brunch:visit_list',
-    'brunch:restaurant_list',
 ]
 
 

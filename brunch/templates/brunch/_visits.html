@@ -1,0 +1,24 @@
+{% if q and visits %}<p class="count" role="status">{{ visits|length }}件</p>{% endif %}
+{% regroup visits by date|date:"Y年n月" as months %}
+{% for month in months %}
+<section class="card">
+    <h2>{{ month.grouper }}</h2>
+    {% for visit in month.list %}
+    <details>
+        <summary>
+            <time datetime="{{ visit.date|date:'Y-m-d' }}">{{ visit.date|date:"j" }}<span>{{ visit.date|date:"D" }}</span></time>
+            <b>{{ visit.restaurant.name }}</b>
+            <i>{{ visit.restaurant.place }}</i>
+        </summary>
+        <div class="more">
+            {% if visit.comment %}<p>{{ visit.comment|linebreaksbr }}</p>{% endif %}
+            <p class="small">{{ visit.kind }}{% if visit.kind and visit.restaurant.genre %}・{% endif %}{{ visit.restaurant.genre }}{% if visit.restaurant.store %}・{{ visit.restaurant.store }}{% endif %}</p>
+            <p class="links"><a href="{{ visit.restaurant.get_absolute_url }}">お店の情報</a>
+            <a href="{{ visit.restaurant.maps_link }}" target="_blank" rel="noopener noreferrer">地図</a></p>
+        </div>
+    </details>
+    {% endfor %}
+</section>
+{% empty %}
+<p class="card">結果ありません</p>
+{% endfor %}

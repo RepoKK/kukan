@@ -1,0 +1,13 @@
+{% load static %}
+{% comment %}
+Here and not in brunch.css, so that the addresses carry their version. Zen Maru
+Gothic, cut down to kana and the JIS level 1 kanji; a rarer kanji comes from the
+device's own font.
+{% endcomment %}
+<style>
+@font-face { font-family: "Zen Maru"; font-weight: 500; font-display: swap; src: url("{% static 'brunch/fonts/zen-maru-500-kanji.woff2' %}") format("woff2"); unicode-range: U+2100-2BFF, U+3400-9FFF; }
+@font-face { font-family: "Zen Maru"; font-weight: 500; font-display: swap; src: url("{% static 'brunch/fonts/zen-maru-500-kana.woff2' %}") format("woff2"); unicode-range: U+0020-00FF, U+2010-203F, U+3000-30FF, U+FF01-FF9F; }
+@font-face { font-family: "Zen Maru"; font-weight: 700; font-display: swap; src: url("{% static 'brunch/fonts/zen-maru-700-kanji.woff2' %}") format("woff2"); unicode-range: U+2100-2BFF, U+3400-9FFF; }
+@font-face { font-family: "Zen Maru"; font-weight: 700; font-display: swap; src: url("{% static 'brunch/fonts/zen-maru-700-kana.woff2' %}") format("woff2"); unicode-range: U+0020-00FF, U+2010-203F, U+3000-30FF, U+FF01-FF9F; }
+@font-face { font-family: "Zen Maru Black"; font-weight: 900; font-display: swap; src: url("{% static 'brunch/fonts/zen-maru-900-kana.woff2' %}") format("woff2"); }
+</style>

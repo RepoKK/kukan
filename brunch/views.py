@@ -4,16 +4,14 @@ import logging
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db.models import Count, Max
+from django.db.models import Max
 from django.http import JsonResponse
 from django.utils.crypto import constant_time_compare
+from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
-from django.views.generic import DetailView
-
-from kukan.filters import FFilter, FGenericCheckbox, FGenericDateRange
-from kukan.listview import FilteredListView
-from kukan.views import TableData
+from django.views.decorators.vary import vary_on_headers
+from django.views.generic import DetailView, ListView
 
 from .models import Restaurant, Visit, normalise
 from .sync import SyncError, replace_all
@@ -21,91 +19,34 @@ from .sync import SyncError, replace_all
 logger = logging.getLogger(__name__)
 
 
-class FSearch(FFilter):
-    """Every word must appear somewhere in the row, in any column."""
+# Two answers under one address: without Vary, Back shows the bare rows that
+# htmx fetched last.
+@method_decorator(vary_on_headers('HX-Request'), name='dispatch')
+class VisitList(LoginRequiredMixin, ListView):
+    """Every visit, newest first, or those holding every word of `?q=`.
 
-    def __init__(self):
-        super().__init__('検索', 'string')
+    One page: a row is a line, and there are about a hundred a year.
+    """
+    template_name = 'brunch/list.html'
+    context_object_name = 'visits'
 
-    def add_to_query(self, flt, qry):
+    def get_queryset(self):
+        qry = Visit.objects.select_related('restaurant').order_by('-date', '-pk')
         # split() after normalise(), which turns a full-width space into ' '.
-        for word in normalise(flt).split():
+        for word in normalise(self.request.GET.get('q', '')).split():
             qry = qry.filter(search_text__contains=word)
         return qry
 
-
-class BrunchListView(FilteredListView):
-    """A filtered list whose 検索 is a box on the page instead of a chip.
-
-    The box belongs to the filter form through its `form` attribute, so the
-    chips and the search always apply together.
-    """
-    template_name = 'brunch/list.html'
-    paginate_by = 50
-    search = FSearch()
+    def get_template_names(self):
+        # htmx asks for the whole page when it restores one from the history.
+        if self.request.htmx and not self.request.htmx.history_restore_request:
+            return ['brunch/_visits.html']
+        return [self.template_name]
 
     def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        label = self.search.label
-        context['filters'] = [item for item in context['filters'] if item[0].label != label]
-        for key in ('active_filter_labels', 'all_filter_labels'):
-            context[key] = [item for item in context[key] if item != label]
-        context['search_label'] = label
-        context['search_value'] = self.request.GET.get(label, '')
-        context['synced_at'] = Restaurant.objects.aggregate(at=Max('synced_at'))['at']
-        return context
-
-
-class VisitList(BrunchListView):
-    model = Visit
-    default_sort = '-date'
-    list_title = 'ブランチ・外食'
-    filters = [
-        BrunchListView.search,
-        FGenericCheckbox('場所', 'restaurant__place', Visit, is_two_column=True),
-        FGenericCheckbox('ジャンル', 'restaurant__genre', Visit),
-        FGenericCheckbox('種類', 'kind', Visit),
-        FGenericDateRange('日付', 'date'),
-    ]
-    table_data = TableData(Visit, [
-        {'name': 'date', 'format': TableData.FieldProps.format_date},
-        {'name': 'restaurant__name', 'label': '店名',
-         'link': lambda visit: visit.restaurant.get_absolute_url().rstrip('/')},
-        {'name': 'restaurant__place', 'label': '場所'},
-        {'name': 'restaurant__store', 'label': '店舗'},
-        'kind', 'comment',
-    ])
-
-    def get_queryset(self):
-        # -pk: two visits on one day stay in a fixed order across pages.
-        return super().get_queryset().select_related('restaurant').order_by(self.sort_by, '-pk')
-
-
-class RestaurantList(BrunchListView):
-    model = Restaurant
-    default_sort = 'place'
-    list_title = 'ブランチ・外食'
-    filters = [
-        BrunchListView.search,
-        FGenericCheckbox('場所', 'place', Restaurant, is_two_column=True),
-        FGenericCheckbox('ジャンル', 'genre', Restaurant),
-    ]
-    table_data = TableData(Restaurant, [
-        {'name': 'name', 'link': lambda obj: obj.get_absolute_url().rstrip('/')},
-        'place', 'store', 'genre',
-        {'name': 'visit_count', 'label': '回数', 'type': 'numeric'},
-        {'name': 'last_visit', 'label': '最終',
-         'format': lambda date: TableData.FieldProps.format_date(date) if date else ''},
-        'opening_hours', 'notes',
-    ])
-
-    def get_queryset(self):
-        # Annotated here rather than in the parent's query, because the parent
-        # orders by the column being sorted on, and two of them are annotations.
-        qry = Restaurant.objects.annotate(visit_count=Count('visit'), last_visit=Max('visit__date'))
-        for flt in self.filters:
-            qry = flt.filter(self.request, qry)
-        return qry.order_by(self.sort_by, 'name', 'pk')
+        return super().get_context_data(
+            q=self.request.GET.get('q', '').strip(),
+            synced_at=Restaurant.objects.aggregate(at=Max('synced_at'))['at'], **kwargs)
 
 
 class RestaurantDetail(LoginRequiredMixin, DetailView):

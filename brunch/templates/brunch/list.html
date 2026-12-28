@@ -1,47 +1,21 @@
 {% extends 'brunch/base.html' %}
-{% load static icons %}
+{% load static %}
 
-{% block extra_head %}
-{{ block.super }}<script defer src="{% static 'brunch/brunch.js' %}"></script>
-{% endblock %}
+{% block extra_head %}<script defer src="{% static 'vendor/htmx/htmx.min.js' %}"></script>{% endblock %}
 
-{% block content %}
-<div class="is-flex is-flex-wrap-wrap is-justify-content-space-between is-align-items-center mb-3" style="gap: 0.25rem 0.75rem">
-    <h1 class="title is-4 mb-0">{{ list_title }}</h1>
-    {% if synced_at %}<p class="has-text-grey is-size-7">{{ synced_at|date:"Y.m.d H:i" }} 更新</p>{% endif %}
-</div>
-
-{% comment %}
-Every control here is part of the filter form below, through `form=`: the
-search and the two page buttons all submit the chips along with the text. They
-stay outside #filter-results, so applying a chip does not redraw the box.
-
-The search comes first because Enter in the box presses the form's first submit
-button, and that has to be 検索 rather than a page button.
-{% endcomment %}
-<div class="is-flex is-flex-wrap-wrap is-justify-content-space-between mb-4" style="gap: 0.75rem">
-    <div class="field has-addons mb-0" style="flex: 1 1 16rem; max-width: 32rem">
-        <div class="control is-expanded">
-            <input class="input" type="search" name="{{ search_label }}" value="{{ search_value }}"
-                   form="filter-form" placeholder="店名・場所・ジャンル・コメント…" aria-label="{{ search_label }}">
-        </div>
-        <div class="control">
-            <button class="button is-primary" type="submit" form="filter-form" aria-label="{{ search_label }}">
-                {% icon 'magnify' %}
-            </button>
-        </div>
-    </div>
-    <div class="buttons has-addons mb-0">
-        {% url 'brunch:visit_list' as visits_url %}
-        {% url 'brunch:restaurant_list' as restaurants_url %}
-        <button class="button mb-0{% if request.path == visits_url %} is-primary is-selected{% endif %}"
-                type="submit" form="filter-form" formaction="{{ visits_url }}">訪問</button>
-        <button class="button mb-0{% if request.path == restaurants_url %} is-primary is-selected{% endif %}"
-                type="submit" form="filter-form" formaction="{{ restaurants_url }}">お店</button>
-    </div>
-</div>
-
-<div class="brunch-table brunch-list">
-    {% include 'ui/_filter_results.html' %}
-</div>
+{% block body %}
+<header class="top">
+    {% include 'brunch/_parfait.html' %}
+    <h1>ブランチ</h1>
+    <p>外食の記録</p>
+    {% comment %} Without JavaScript the form still works, with Enter. {% endcomment %}
+    <form action="{% url 'brunch:visit_list' %}" role="search"
+          hx-get="{% url 'brunch:visit_list' %}" hx-target="#visits" hx-replace-url="true"
+          hx-trigger="submit, input changed delay:300ms from:#q" hx-sync="this:replace">
+        <input id="q" type="search" name="q" value="{{ q }}" autocomplete="off" enterkeyhint="search"
+               placeholder="店名・場所・コメント" aria-label="検索">
+    </form>
+</header>
+<main id="visits">{% include 'brunch/_visits.html' %}</main>
+{% if synced_at %}<footer>{{ synced_at|date:"Y.m.d H:i" }} 更新</footer>{% endif %}
 {% endblock %}

@@ -1,121 +1,124 @@
-/* Table columns, by the data-field attribute ui/_table.html puts on each cell. */
+/* The ブランチ pages: a fruit parlour in pink and white. All of their style is
+   here; the fonts are in brunch/_fonts.html. */
 
-@media screen and (min-width: 769px) {
-    .brunch-table th,
-    .brunch-table td { white-space: nowrap; }
-
-    .brunch-table td[data-field="name"],
-    .brunch-table td[data-field="store"],
-    .brunch-table td[data-field="genre"] { white-space: normal; min-width: 8rem; }
-
-    .brunch-table td[data-field="comment"],
-    .brunch-table td[data-field="opening_hours"],
-    .brunch-table td[data-field="notes"] { white-space: normal; min-width: 14rem; }
+:root {
+    color-scheme: light;
+    --pink: #ffd9e2;
+    --pale: #fff0f3;
+    --berry: #d81e47;
+    --ink: #54172c;
 }
 
-/* The visits on a restaurant's own page: on a phone the comment goes below. */
-@media screen and (max-width: 768px) {
-    .brunch-visits table,
-    .brunch-visits thead,
-    .brunch-visits tbody { display: block; }
+* { box-sizing: border-box; min-width: 0; }
 
-    .brunch-visits tr {
-        display: flex;
-        flex-wrap: wrap;
-        column-gap: 0.75rem;
-        padding: 0.6rem 0.25rem;
-        border-bottom: 1px solid var(--bulma-border);
-    }
-
-    .brunch-visits .table.is-narrow th,
-    .brunch-visits .table.is-narrow td { padding: 0; border: 0; }
-
-    .brunch-visits td { color: var(--bulma-text-weak); overflow-wrap: anywhere; }
-    .brunch-visits td[data-field="comment"] { flex: 0 0 100%; color: var(--bulma-text); }
+body {
+    margin: 0;
+    background: var(--pink);
+    color: var(--ink);
+    font: 500 16px/1.6 "Zen Maru", "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+    overflow-wrap: anywhere;
+    -webkit-text-size-adjust: 100%;
 }
 
-/* A phone shows date, name and place on one line. Tapping the row opens the rest
-   below, see brunch.js. The headings stay, as sort links. */
-@media screen and (max-width: 768px) {
-    .brunch-list table,
-    .brunch-list thead,
-    .brunch-list tbody { display: block; }
+.top, main, footer { max-width: 680px; margin: 0 auto; }
+h1, h2, p { margin: 0; }
+h1, h2 { color: var(--berry); }
+i { font-style: normal; }
+.small { font-size: 14px; }
 
-    /* .table.is-narrow to outweigh Bulma's own cell padding. */
-    .brunch-list .table.is-narrow th,
-    .brunch-list .table.is-narrow td { padding: 0; border: 0; text-align: left !important; }
+.top { position: relative; padding: 30px 20px 24px; }
+.top > * { position: relative; }
+.top svg { position: absolute; top: 0; right: 4px; width: 148px; }
+.top h1 { margin-bottom: 8px; font: 900 40px/1.1 "Zen Maru Black", "Zen Maru", "Hiragino Maru Gothic ProN", sans-serif; }
+.top > p { max-width: calc(100% - 140px); font-size: 14px; }
 
-    .brunch-list thead tr {
-        display: flex;
-        gap: 1.25rem;
-        padding: 0.4rem 0.25rem;
-        border-bottom: 2px solid var(--bulma-border);
-    }
+form { margin-top: 58px; }
 
-    .brunch-list th[data-field="store"],
-    .brunch-list th[data-field="restaurant__store"],
-    .brunch-list th[data-field="genre"],
-    .brunch-list th[data-field="kind"],
-    .brunch-list th[data-field="comment"],
-    .brunch-list th[data-field="opening_hours"],
-    .brunch-list th[data-field="notes"] { display: none; }
-
-    .brunch-list tbody tr {
-        display: grid;
-        grid-template-columns: 5.25rem 1fr fit-content(30%) 0.75rem;
-        column-gap: 0.5rem;
-        align-items: baseline;
-        padding: 0.7rem 0.25rem;
-        border-bottom: 1px solid var(--bulma-border);
-        cursor: pointer;  /* without it, iPhones do not report taps on a row */
-    }
-
-    .brunch-list tbody td { grid-column: 2 / -1; overflow-wrap: anywhere; }
-    .brunch-list tbody td[colspan] { grid-column: 1 / -1; }
-
-    .brunch-list td[data-field="date"],
-    .brunch-list td[data-field="last_visit"] { grid-area: 1 / 1; font-size: 0.875rem; color: var(--bulma-text-weak); }
-
-    .brunch-list td[data-field="name"],
-    .brunch-list td[data-field="restaurant__name"] { grid-area: 1 / 2; font-weight: 600; }
-
-    .brunch-list td[data-field="place"],
-    .brunch-list td[data-field="restaurant__place"] {
-        grid-area: 1 / 3;
-        font-size: 0.875rem;
-        color: var(--bulma-text-weak);
-    }
-
-    .brunch-list tbody tr::after {
-        content: "";
-        grid-area: 1 / 4;
-        width: 0.45rem;
-        height: 0.45rem;
-        border: solid var(--bulma-text-weak);
-        border-width: 0 2px 2px 0;
-        transform: translateY(-0.15rem) rotate(45deg);
-    }
-    .brunch-list tbody tr.is-open::after { transform: rotate(225deg); }
-    .brunch-list tbody tr:has(td[colspan])::after { display: none; }
-
-    /* The first tap opens the row, so the name only looks like a link after it. */
-    .brunch-list tbody tr:not(.is-open) a { color: inherit; }
-
-    .brunch-list tr:not(.is-open) td[data-field="store"],
-    .brunch-list tr:not(.is-open) td[data-field="restaurant__store"],
-    .brunch-list tr:not(.is-open) td[data-field="genre"],
-    .brunch-list tr:not(.is-open) td[data-field="kind"],
-    .brunch-list tr:not(.is-open) td[data-field="visit_count"],
-    .brunch-list tr:not(.is-open) td[data-field="comment"],
-    .brunch-list tr:not(.is-open) td[data-field="opening_hours"],
-    .brunch-list tr:not(.is-open) td[data-field="notes"] { display: none; }
-
-    .brunch-list td[data-field="store"],
-    .brunch-list td[data-field="restaurant__store"],
-    .brunch-list td[data-field="genre"],
-    .brunch-list td[data-field="kind"],
-    .brunch-list td[data-field="visit_count"] { font-size: 0.875rem; color: var(--bulma-text-weak); }
-
-    /* Means nothing without its heading. */
-    .brunch-list td[data-field="visit_count"]::after { content: "回"; }
+input {
+    width: 100%;
+    height: 48px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 24px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    appearance: none;
 }
+input::placeholder { color: #8a5a69; opacity: 1; }
+
+/* A restaurant's own page. */
+.shop { min-height: 176px; }
+.shop h1 { max-width: calc(100% - 140px); margin-top: 10px; font-family: inherit; font-size: 26px; font-weight: 700; line-height: 1.3; }
+.shop > p:first-of-type a { display: inline-block; padding: 8px 0; color: inherit; font-weight: 700; }
+
+.card { margin: 0 12px 14px; padding: 16px 16px 8px; border-radius: 24px; background: #fff; }
+.card:last-child { padding-bottom: 16px; }
+h2 { font-size: 18px; font-weight: 700; }
+.count { margin: 0 28px 10px; font-weight: 700; }
+
+/* One visit: date, name and place on a line. A tap opens the rest. */
+summary {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) fit-content(38%);
+    gap: 12px;
+    align-items: center;
+    padding: 8px 0;
+    cursor: pointer;
+    list-style: none;
+}
+summary::-webkit-details-marker { display: none; }
+summary b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[open] > summary b { white-space: normal; }
+summary i, .visit i, li i { padding: 2px 10px; border-radius: 14px; background: var(--pale); font-size: 14px; }
+
+summary time {
+    display: grid;
+    place-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #ffe9a8;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+}
+summary time span { display: block; margin-top: 1px; font-size: 13px; font-weight: 500; }
+details:nth-of-type(3n+2) time { background: #d5efb4; }
+details:nth-of-type(3n) time { background: #ffc9d5; }
+
+.more { padding: 2px 0 14px 56px; }
+.more p + p { margin-top: 8px; }
+
+.links { display: flex; flex-wrap: wrap; gap: 8px; }
+.links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 22px;
+    background: var(--berry);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+}
+.top.shop .links { max-width: none; margin-top: 14px; }
+
+:focus-visible { outline: 3px solid var(--berry); outline-offset: 2px; border-radius: 12px; }
+input:focus-visible { border-radius: 24px; }
+
+.visit { padding: 12px 0; }
+.visit + .visit { border-top: 2px dotted var(--pink); }
+.visit time { margin-right: 8px; font-weight: 700; }
+.visit p { margin-top: 4px; }
+
+dl { margin: 8px 0; }
+dt { font-size: 14px; font-weight: 700; color: var(--berry); }
+dd { margin: 0 0 10px; }
+ol { margin: 8px 0; padding-left: 1.4em; }
+li { margin-bottom: 8px; }
+img { display: block; max-width: 100%; max-height: 260px; margin: 10px 0; border-radius: 16px; }
+
+footer { padding: 6px 28px 32px; font-size: 14px; }

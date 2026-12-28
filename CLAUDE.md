@@ -164,6 +164,9 @@ Search runs on `search_text`, filled in at sync time by `brunch.models.normalise
 width, case and katakana/hiragana. Changing `normalise` therefore needs a
 `push_brunch.py --force` before old rows match.
 
+The pages share nothing with the kanji site: own `brunch/base.html`, no Bulma, all style in
+`brunch.css`. Their font (Zen Maru Gothic, OFL) is cut down to kana and JIS level 1 kanji.
+
 To send to the staging container, open its SSH tunnel, then
 `python tools/push_brunch.py https://localhost:8443 --insecure` with the key from
 `deploy/staging.env` in `BRUNCH_SYNC_KEY`.

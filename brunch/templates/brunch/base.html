@@ -1,27 +1,24 @@
-{% extends 'base.html' %}
-{% comment %}
-On its own like bustime and tempmon: no kanji menu and its own icon. The way
-in is the kanji site's menu.
-{% endcomment %}
 {% load static %}
-
-{% block title %}ブランチ・外食{% endblock %}
-
-{% block favicon %}
-<link rel="apple-touch-icon" sizes="180x180" href="{% static 'brunch/favicon/apple-touch-icon.png' %}">
-<link rel="icon" type="image/png" sizes="192x192" href="{% static 'brunch/favicon/icon-192x192.png' %}">
-<link rel="icon" type="image/png" sizes="32x32" href="{% static 'brunch/favicon/favicon-32x32.png' %}">
-<link rel="icon" type="image/png" sizes="16x16" href="{% static 'brunch/favicon/favicon-16x16.png' %}">
-{% endblock favicon %}
-
-{% block extra_head %}
-<link rel="stylesheet" href="{% static 'brunch/brunch.css' %}">
-{% endblock %}
-
-{% block body %}
-<main class="section pt-4 pb-4">
-    <div class="container">
-        {% block content %}{% endblock %}
-    </div>
-</main>
-{% endblock %}
+<!doctype html>
+{% comment %}
+On its own on purpose: neither the kanji site's base page nor Bulma, so nothing
+there can change the look of these pages. The way in is the kanji site's menu.
+{% endcomment %}
+<html lang="ja">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffd9e2">
+        <title>{% block title %}ブランチ{% endblock %}</title>
+        <link rel="apple-touch-icon" sizes="180x180" href="{% static 'brunch/favicon/apple-touch-icon.png' %}">
+        <link rel="icon" type="image/png" sizes="192x192" href="{% static 'brunch/favicon/icon-192x192.png' %}">
+        <link rel="icon" type="image/png" sizes="32x32" href="{% static 'brunch/favicon/favicon-32x32.png' %}">
+        <link rel="icon" type="image/png" sizes="16x16" href="{% static 'brunch/favicon/favicon-16x16.png' %}">
+        {% include 'brunch/_fonts.html' %}
+        <link rel="stylesheet" href="{% static 'brunch/brunch.css' %}">
+        {% block extra_head %}{% endblock %}
+    </head>
+    <body>
+        {% block body %}{% endblock %}
+    </body>
+</html>
