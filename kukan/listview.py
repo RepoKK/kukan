@@ -16,9 +16,14 @@ needed because it had to serialise a JSON envelope by hand.
 import time
 
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.utils.decorators import method_decorator
+from django.views.decorators.vary import vary_on_headers
 from django.views.generic import ListView
 
 
+# The page and the bare rows share an address: without Vary, Back shows the
+# unstyled rows that htmx fetched last.
+@method_decorator(vary_on_headers('HX-Request'), name='dispatch')
 class FilteredListView(LoginRequiredMixin, ListView):
     paginate_by = 20
     table_data = None       # a kukan.views.TableData instance

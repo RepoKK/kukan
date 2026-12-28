@@ -39,6 +39,13 @@ class KotowazaListContractTest(TestCase):
         self.assertContains(response, '<table')
         self.assertContains(response, 'id="results"')
 
+    def test_the_rows_and_the_page_are_cached_apart(self):
+        """Or Back, from another page, shows the bare rows."""
+        for headers in ({}, {'HX-Request': 'true'}):
+            with self.subTest(headers=headers):
+                response = self.client.get(reverse('kukan:kanji_list'), headers=headers)
+                self.assertIn('HX-Request', response['Vary'])
+
     def test_a_history_restore_renders_the_full_page(self):
         """Pressing Back must not land on a bare fragment.
 
