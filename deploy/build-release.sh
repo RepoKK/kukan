@@ -26,7 +26,7 @@ if [ "${1:-}" = --inside ]; then
     # A glibc that is too old shows when anki is imported, not when installed.
     .venv/bin/python -c 'import anki.collection, sqlite3; print("SQLite", sqlite3.sqlite_version)'
     .venv/bin/python -m compileall -q -j 1 .venv/lib/python3.12/site-packages \
-        brunch bustime kukan kukansite tempmon utils_django
+        brunch bustime kukan kukansite passkeys tempmon utils_django
     .venv/bin/python manage.py collectstatic --no-input
     rm -rf logs
     tar -C "$(dirname "$APP")" --owner=fred:1000 --group=fred:1000 -cf - "$(basename "$APP")" | gzip >&3

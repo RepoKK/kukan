@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     'bustime',
     'tempmon',
     'brunch',
+    'passkeys',
 ]
 
 MIDDLEWARE = [
@@ -45,6 +46,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'kukan.middleware.RenewSessionMiddleware',
     # Sets request.htmx; must come before anything that reads it below.
     'django_htmx.middleware.HtmxMiddleware',
     # Deny by default (Django 5.1). Every view requires a login unless it is
@@ -207,6 +209,8 @@ X_FRAME_OPTIONS = 'DENY'
 # Redirect to home URL after login (Default redirects to /accounts/profile/)
 LOGIN_URL = '/login'
 LOGIN_REDIRECT_URL = '/'
+# Counted from the last visit, see kukan.middleware.RenewSessionMiddleware.
+SESSION_COOKIE_AGE = 90 * 24 * 60 * 60
 
 # Bulma's notification colour modifiers, for ui/toasts.html. Django's default
 # tags are debug/info/success/warning/error; Bulma has no "error" so that one

@@ -1,0 +1,58 @@
+{% extends 'base_ext.html' %}
+{% load static icons %}
+
+{% block title %}パスキー{% endblock %}
+
+{% block extra_head %}
+<script defer src="{% static 'passkeys/passkeys.js' %}"></script>
+{% endblock %}
+
+{% block content %}
+<h1 class="title">パスキー</h1>
+
+<p class="block">
+    指紋、顔認証、または端末の PIN でログインできます。パスワードもこれまでどおり使えます。
+</p>
+
+{% for passkey in passkeys %}
+<div class="box is-flex is-align-items-center is-justify-content-space-between">
+    <div style="min-width: 0; overflow-wrap: anywhere">
+        <strong>{{ passkey.name }}</strong>
+        <p class="is-size-7">
+            登録：{{ passkey.created_at|date:'Y-m-d' }}　
+            最終ログイン：{{ passkey.last_used_at|date:'Y-m-d H:i'|default:'なし' }}
+        </p>
+    </div>
+    <form method="post" action="{% url 'passkeys:remove' passkey.pk %}"
+          onsubmit="return confirm('このパスキーを削除しますか？')">
+        {% csrf_token %}
+        <button class="button is-danger is-light" type="submit">削除</button>
+    </form>
+</div>
+{% empty %}
+<p class="block">登録されたパスキーはありません。</p>
+{% endfor %}
+
+<div class="box" data-passkey="add"
+     data-begin="{% url 'passkeys:begin_add' %}" data-finish="{% url 'passkeys:finish_add' %}">
+    <h2 class="subtitle">この端末を登録</h2>
+    <p data-passkey-unsupported hidden>このブラウザはパスキーに対応していません。</p>
+    <div data-passkey-main hidden>
+        <form style="max-width: 24rem">
+            {% csrf_token %}
+            <input type="text" name="username" value="{{ user.get_username }}" autocomplete="username" hidden>
+            <div class="field">
+                <label class="label" for="passkey-name">名前</label>
+                <input class="input" id="passkey-name" name="name" maxlength="50" autocomplete="off">
+            </div>
+            <div class="field">
+                <label class="label" for="passkey-password">現在のパスワード</label>
+                <input class="input" id="passkey-password" name="password" type="password"
+                       autocomplete="current-password" required>
+            </div>
+            <div class="notification is-danger is-light" data-passkey-error role="alert" hidden></div>
+            <button class="button is-primary" type="submit" data-passkey-button>登録</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

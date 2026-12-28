@@ -1,7 +1,11 @@
 {% extends 'base.html' %}
-{% load util_tags %}
+{% load static util_tags %}
 
 {% block title %}ログイン{% endblock %}
+
+{% block extra_head %}
+<script defer src="{% static 'passkeys/passkeys.js' %}"></script>
+{% endblock %}
 
 {% block body %}
 <section class="section">
@@ -16,6 +20,15 @@
                     <h1 class="title">ログイン</h1>
                 </div>
             </nav>
+            <div data-passkey="login"
+                 data-begin="{% url 'passkeys:begin_login' %}" data-finish="{% url 'passkeys:finish_login' %}">
+                {# Shown by passkeys.js where the browser has passkeys. #}
+                <div class="has-text-centered block" data-passkey-main hidden>
+                    <div class="notification is-danger is-light" data-passkey-error role="alert" hidden></div>
+                    <button class="button is-primary" type="button" data-passkey-button>パスキーでログイン</button>
+                    <p class="mt-4">または</p>
+                </div>
+            </div>
             <nav class="level">
                 <div class="level-item">
                     <div class="field">

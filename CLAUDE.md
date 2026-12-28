@@ -13,6 +13,7 @@ Python 3.12, Django 6.1.
 | `tempmon` | PlayStation session/temperature logger fed by a hardware sensor POSTing to `add_temp_point` |
 | `bustime` | Next 白61 bus: tobus.jp plus Toei's open data; public, no login. Its timetable refreshes itself daily, see `bustime/schedule.py` |
 | `brunch` | Read-only, searchable copy of GDash's ブランチ・外食 tables, sent from the PC |
+| `passkeys` | Login with a passkey (WebAuthn) beside the password |
 | `utils_django` | Reusable bits: `FBaseCommand` (locking + logging for cron commands), Dropbox helper |
 
 ## Running it
@@ -49,9 +50,10 @@ names the module); `set_cron` writes the module it ran under into each crontab l
 For dev, put real values in an uncommitted `.env` and use `uv run --env-file .env manage.py …`.
 
 **Every view requires a login unless it says otherwise.** `LoginRequiredMiddleware` denies by
-default; the entire public surface is the six `@login_not_required` markers (`add_temp_point`,
-`brunch.views.sync`, both bustime views, `LoginView`, `LogoutView`). This replaced opting in per view, which had
-silently failed twice — see `kukan/tests_access_control.py`.
+default; the entire public surface is the eight `@login_not_required` markers (`add_temp_point`,
+`brunch.views.sync`, both bustime views, the two passkey login views, `LoginView`, `LogoutView`).
+This replaced opting in per view, which had silently failed twice — see
+`kukan/tests_access_control.py`.
 
 **Log an error only for something the owner must know.** Errors are mailed, so nothing an anonymous
 visitor can cause at will may be logged as one. Failed logins are limited per address, in

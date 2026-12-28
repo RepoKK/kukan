@@ -528,6 +528,8 @@ class TestPlaytimeChartViewShared(PlaytimeViewTestBase):
         # process: whether that lands in the first count depends on test order.
         reset_psn(NullPsnClient('no token'))
         self.addCleanup(reset_psn)
+        # The first visit of the day renews the session, which is a write.
+        self.client.get(reverse('tempmon:playtime_yearly'))
 
         def queries_for(game_count):
             GamePerSessionInfo.objects.all().delete()

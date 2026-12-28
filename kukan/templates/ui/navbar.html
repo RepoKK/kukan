@@ -90,6 +90,9 @@
             <div class="navbar-item has-dropdown is-hoverable">
                 <a class="navbar-item">{% icon 'account' %}</a>
                 <div class="navbar-dropdown is-boxed is-right">
+                    <a class="navbar-item" href="{% url 'passkeys:list' %}">
+                        {% icon 'key' size='is-small' %}　パスキー
+                    </a>
                     {# LogoutView is POST-only (Django 5.0+): a form, not a link. #}
                     <form method="post" action="{% url 'logout' %}">
                         {% csrf_token %}

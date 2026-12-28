@@ -42,6 +42,9 @@ PUBLIC_URL_NAMES = {
     'tempmon:add_temp_point',
     # Also a shared key, sent by a script on the PC. Covered by brunch.tests.
     'brunch:sync',
+    # Logging in with a passkey. Covered by passkeys.tests.
+    'passkeys:begin_login',
+    'passkeys:finish_login',
 }
 
 # Every list view, by URL name. All are FilteredListView subclasses.

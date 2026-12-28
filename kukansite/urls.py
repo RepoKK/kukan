@@ -44,5 +44,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('tempmon/', include('tempmon.urls')),
     path('brunch/', include('brunch.urls')),
+    path('passkeys/', include('passkeys.urls')),
 ]
 urlpatterns += static(settings.CERT_URL, document_root=settings.CERT_ROOT)
