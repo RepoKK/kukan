@@ -94,6 +94,11 @@ class Visit(models.Model):
 
     @property
     def comment_lines(self):
-        """`comment` with a line for each part: お：…；ぐ：… is what each of two
-        people had. Some have ・ or 、 before the second name instead of ；."""
-        return re.sub(r'\s*(?:[;；]|[・、](?=[おぐ][：:]))\s*', '\n', self.comment).strip()
+        """`comment` with a line for each part and each sentence.
+
+        お：…；ぐ：… is what each of two people had. Some have ・ or 、 before the
+        second name instead of ；. The dot of 3.5 or of ... ends no sentence.
+        """
+        text = re.sub(r'[;；]|[・、](?=[おぐ][：:])', '\n', self.comment)
+        text = re.sub(r'[。．｡]++[」』）)]*+|(?<!\.)\.[」』）)]*+(?=\s|[^\x00-\x7f])', r'\g<0>\n', text)
+        return '\n'.join(line.strip() for line in text.splitlines() if line.strip())

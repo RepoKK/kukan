@@ -215,6 +215,10 @@ class PagesTest(TestCase):
                 ('ぐ：珈琲、お：紅茶', 'ぐ：珈琲\nお：紅茶'),
                 ('熱い; 甘い', '熱い\n甘い'),
                 ('お：トースト・卵；', 'お：トースト・卵'),
+                ('熱い。甘い。', '熱い。\n甘い。'),
+                ('熱い.甘い. Nice', '熱い.\n甘い.\nNice'),
+                ('（熱い。）甘い', '（熱い。）\n甘い'),
+                ('3.5点...かな', '3.5点...かな'),
                 ('', '')]:
             with self.subTest(comment=comment):
                 self.assertEqual(Visit(comment=comment).comment_lines, lines)
@@ -239,6 +243,15 @@ class PagesTest(TestCase):
                 self.assertNotContains(response, 'bulma')
                 self.assertNotContains(response, 'images/favicon')
                 self.assertContains(response, 'brunch/favicon')
+
+    def test_the_app_manifest_fits_the_site(self):
+        manifest_path = pathlib.Path(finders.find('brunch/favicon/manifest.json'))
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        self.assertEqual(manifest['start_url'], reverse('brunch:visit_list'))
+        self.assertTrue(reverse('brunch:restaurant_detail', args=[1]).startswith(manifest['scope']))
+        for icon in manifest['icons']:
+            with self.subTest(icon=icon['src']):
+                self.assertTrue((manifest_path.parent / icon['src']).is_file())
 
     def test_every_static_file_the_pages_name_exists(self):
         html = self.client.get(reverse('brunch:visit_list')).content.decode()
