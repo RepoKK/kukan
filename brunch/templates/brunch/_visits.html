@@ -6,7 +6,7 @@
     {% for visit in month.list %}
     <details>
         <summary>
-            <time datetime="{{ visit.date|date:'Y-m-d' }}">{{ visit.date|date:"j" }}<span>{{ visit.date|date:"D" }}</span></time>
+            <time datetime="{{ visit.date|date:'Y-m-d' }}">{{ visit.date|date:"j" }}<span>{{ visit.date|date:"D" }}</span>{% include 'brunch/_kind.html' %}</time>
             <b>{{ visit.restaurant.name }}</b>
             <i>{{ visit.restaurant.place }}</i>
         </summary>

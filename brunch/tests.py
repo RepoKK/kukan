@@ -156,7 +156,14 @@ class PagesTest(TestCase):
         response = self.client.get(reverse('brunch:visit_list'))
         for month in ['2026年3月', '2026年2月', '2026年1月']:
             self.assertContains(response, f'<h2>{month}</h2>', count=1, html=True)
-        self.assertContains(response, '<time datetime="2026-03-05">5<span>木</span></time>', html=True)
+        self.assertContains(response, '<time datetime="2026-02-01">1<span>日</span></time>', html=True)
+
+    def test_every_meal_but_brunch_has_a_badge(self):
+        Visit.objects.filter(date='2026-01-10').update(kind='<夜食>')
+        response = self.client.get(reverse('brunch:visit_list'))
+        self.assertContains(response, 'class="kind"', count=2)
+        self.assertContains(response, 'aria-label="デザート"')
+        self.assertContains(response, 'aria-label="&lt;夜食&gt;"')
 
     def test_search_covers_the_visit_and_its_restaurant(self):
         for term, expected in [('メロン', ['2026-01-10']),
