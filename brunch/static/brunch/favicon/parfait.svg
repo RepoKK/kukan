@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -5 110 110">
+<!-- The source of the PNGs beside it: the parfait of the page header, shorter and with an outline to stay legible at 16 px. -->
+<defs><clipPath id="g"><path d="M23 42h54l-10 37q-2 6-17 6t-17-6z"/></clipPath></defs>
+<g transform="rotate(12 50 52)" stroke-linejoin="round" stroke-linecap="round">
+<path d="M46 84h8v6q14 1 15 6H31q1-5 15-6z" fill="#fff" stroke="#e0698a" stroke-width="3"/>
+<g clip-path="url(#g)"><path fill="#fff7e6" d="M20 40h60v50H20z"/><path fill="#ff6f8b" d="M20 48h60v11H20z"/><path fill="#ffd45e" d="M20 64h60v9H20z"/><path fill="#d81e47" d="M20 77h60v12H20z"/></g>
+<path d="M68 26L77 3l7 3-9 24z" fill="#f2b04d" stroke="#c98322" stroke-width="2"/>
+<path d="M22 43q-6-11 6-15 0-12 13-11 10-9 19 1 13 0 12 11 12 4 6 14-28 7-56 0z" fill="#fff" stroke="#e0698a" stroke-width="3"/>
+<path d="M23 42h54l-10 37q-2 6-17 6t-17-6z" fill="none" stroke="#e0698a" stroke-width="3.5"/>
+<g transform="rotate(-10 40 18)"><path d="M27 14q13-8 26 0 2 17-13 27-15-10-13-27z" fill="#e5304f"/><path d="M45 11q5 1 8 3 2 17-13 27 9-13 5-30z" fill="#b3123a"/><path d="M26 14l7-9 7 5 7-6 7 9-8 4-6-3-6 4z" fill="#5f9c2b"/><g fill="#ffe08a"><circle cx="35" cy="23" r="1.6"/><circle cx="43" cy="26" r="1.6"/><circle cx="38" cy="31" r="1.6"/></g></g>
+</g></svg>
