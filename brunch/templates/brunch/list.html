@@ -1,11 +1,8 @@
-{% extends 'base_ext.html' %}
+{% extends 'brunch/base.html' %}
 {% load static icons %}
 
-{% block title %}{{ list_title }}{% endblock %}
-
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'brunch/brunch.css' %}">
-<script defer src="{% static 'brunch/brunch.js' %}"></script>
+{{ block.super }}<script defer src="{% static 'brunch/brunch.js' %}"></script>
 {% endblock %}
 
 {% block content %}

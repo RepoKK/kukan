@@ -232,6 +232,15 @@ class PagesTest(TestCase):
         for name in ['brunch:visit_list', 'brunch:restaurant_list']:
             self.assertContains(self.client.get(reverse(name)), 'href="/brunch/restaurant/1/"')
 
+    def test_the_pages_stand_apart_from_the_kanji_site(self):
+        for url in [reverse('brunch:visit_list'), reverse('brunch:restaurant_list'),
+                    reverse('brunch:restaurant_detail', args=[1])]:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertNotContains(response, 'class="navbar')
+                self.assertNotContains(response, 'images/favicon')
+                self.assertContains(response, 'brunch/favicon')
+
     def test_details(self):
         response = self.client.get(reverse('brunch:restaurant_detail', args=[1]))
         self.assertContains(response, 'https://takano.example')
