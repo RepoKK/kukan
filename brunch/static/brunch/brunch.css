@@ -13,41 +13,109 @@
     .brunch-table td[data-field="notes"] { white-space: normal; min-width: 14rem; }
 }
 
-/* A phone has no room for six columns side by side: each row becomes a block,
-   short values on the first lines and long text below at full width. The
-   headings stay, as a wrapping row of sort links. */
+/* The visits on a restaurant's own page: on a phone the comment goes below. */
 @media screen and (max-width: 768px) {
-    .brunch-table table,
-    .brunch-table thead,
-    .brunch-table tbody { display: block; }
+    .brunch-visits table,
+    .brunch-visits thead,
+    .brunch-visits tbody { display: block; }
 
-    .brunch-table tr {
+    .brunch-visits tr {
         display: flex;
         flex-wrap: wrap;
-        align-items: baseline;
         column-gap: 0.75rem;
         padding: 0.6rem 0.25rem;
         border-bottom: 1px solid var(--bulma-border);
     }
 
+    .brunch-visits .table.is-narrow th,
+    .brunch-visits .table.is-narrow td { padding: 0; border: 0; }
+
+    .brunch-visits td { color: var(--bulma-text-weak); overflow-wrap: anywhere; }
+    .brunch-visits td[data-field="comment"] { flex: 0 0 100%; color: var(--bulma-text); }
+}
+
+/* A phone shows date, name and place on one line. Tapping the row opens the rest
+   below, see brunch.js. The headings stay, as sort links. */
+@media screen and (max-width: 768px) {
+    .brunch-list table,
+    .brunch-list thead,
+    .brunch-list tbody { display: block; }
+
     /* .table.is-narrow to outweigh Bulma's own cell padding. */
-    .brunch-table .table.is-narrow th,
-    .brunch-table .table.is-narrow td { display: block; padding: 0; border: 0; text-align: left !important; }
+    .brunch-list .table.is-narrow th,
+    .brunch-list .table.is-narrow td { padding: 0; border: 0; text-align: left !important; }
 
-    .brunch-table td { color: var(--bulma-text-weak); overflow-wrap: anywhere; }
+    .brunch-list thead tr {
+        display: flex;
+        gap: 1.25rem;
+        padding: 0.4rem 0.25rem;
+        border-bottom: 2px solid var(--bulma-border);
+    }
 
-    .brunch-table td[data-field="name"],
-    .brunch-table td[data-field="restaurant__name"] { font-weight: 600; }
+    .brunch-list th[data-field="store"],
+    .brunch-list th[data-field="restaurant__store"],
+    .brunch-list th[data-field="genre"],
+    .brunch-list th[data-field="kind"],
+    .brunch-list th[data-field="comment"],
+    .brunch-list th[data-field="opening_hours"],
+    .brunch-list th[data-field="notes"] { display: none; }
 
-    .brunch-table td[data-field="name"],
-    .brunch-table td[data-field="comment"],
-    .brunch-table td[data-field="opening_hours"],
-    .brunch-table td[data-field="notes"] { flex: 0 0 100%; }
+    .brunch-list tbody tr {
+        display: grid;
+        grid-template-columns: 5.25rem 1fr fit-content(30%) 0.75rem;
+        column-gap: 0.5rem;
+        align-items: baseline;
+        padding: 0.7rem 0.25rem;
+        border-bottom: 1px solid var(--bulma-border);
+        cursor: pointer;  /* without it, iPhones do not report taps on a row */
+    }
 
-    .brunch-table td[data-field="comment"],
-    .brunch-table td[data-field="notes"] { color: var(--bulma-text); }
+    .brunch-list tbody td { grid-column: 2 / -1; overflow-wrap: anywhere; }
+    .brunch-list tbody td[colspan] { grid-column: 1 / -1; }
 
-    /* These two mean nothing without their heading. */
-    .brunch-table td[data-field="visit_count"]::after { content: "回"; }
-    .brunch-table td[data-field="last_visit"]::before { content: "最終 "; }
+    .brunch-list td[data-field="date"],
+    .brunch-list td[data-field="last_visit"] { grid-area: 1 / 1; font-size: 0.875rem; color: var(--bulma-text-weak); }
+
+    .brunch-list td[data-field="name"],
+    .brunch-list td[data-field="restaurant__name"] { grid-area: 1 / 2; font-weight: 600; }
+
+    .brunch-list td[data-field="place"],
+    .brunch-list td[data-field="restaurant__place"] {
+        grid-area: 1 / 3;
+        font-size: 0.875rem;
+        color: var(--bulma-text-weak);
+    }
+
+    .brunch-list tbody tr::after {
+        content: "";
+        grid-area: 1 / 4;
+        width: 0.45rem;
+        height: 0.45rem;
+        border: solid var(--bulma-text-weak);
+        border-width: 0 2px 2px 0;
+        transform: translateY(-0.15rem) rotate(45deg);
+    }
+    .brunch-list tbody tr.is-open::after { transform: rotate(225deg); }
+    .brunch-list tbody tr:has(td[colspan])::after { display: none; }
+
+    /* The first tap opens the row, so the name only looks like a link after it. */
+    .brunch-list tbody tr:not(.is-open) a { color: inherit; }
+
+    .brunch-list tr:not(.is-open) td[data-field="store"],
+    .brunch-list tr:not(.is-open) td[data-field="restaurant__store"],
+    .brunch-list tr:not(.is-open) td[data-field="genre"],
+    .brunch-list tr:not(.is-open) td[data-field="kind"],
+    .brunch-list tr:not(.is-open) td[data-field="visit_count"],
+    .brunch-list tr:not(.is-open) td[data-field="comment"],
+    .brunch-list tr:not(.is-open) td[data-field="opening_hours"],
+    .brunch-list tr:not(.is-open) td[data-field="notes"] { display: none; }
+
+    .brunch-list td[data-field="store"],
+    .brunch-list td[data-field="restaurant__store"],
+    .brunch-list td[data-field="genre"],
+    .brunch-list td[data-field="kind"],
+    .brunch-list td[data-field="visit_count"] { font-size: 0.875rem; color: var(--bulma-text-weak); }
+
+    /* Means nothing without its heading. */
+    .brunch-list td[data-field="visit_count"]::after { content: "回"; }
 }

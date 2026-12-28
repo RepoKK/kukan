@@ -22,7 +22,7 @@
         <thead>
             <tr>
                 {% for column in columns %}
-                <th{% if column.type == 'numeric' %} class="has-text-right"{% endif %}>
+                <th data-field="{{ column.field }}"{% if column.type == 'numeric' %} class="has-text-right"{% endif %}>
                     <a hx-get="?{% query_string_replace request sort_by=sort_links|get_item:column.field page=1 %}"
                        hx-target="#results" hx-push-url="true" hx-swap="outerHTML">
                         {{ column.label }}{% if column.field == active_sort_field %}{% if sort_descending %} ▼{% else %} ▲{% endif %}{% endif %}

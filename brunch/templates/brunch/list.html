@@ -3,7 +3,10 @@
 
 {% block title %}{{ list_title }}{% endblock %}
 
-{% block extra_head %}<link rel="stylesheet" href="{% static 'brunch/brunch.css' %}">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'brunch/brunch.css' %}">
+<script defer src="{% static 'brunch/brunch.js' %}"></script>
+{% endblock %}
 
 {% block content %}
 <div class="is-flex is-flex-wrap-wrap is-justify-content-space-between is-align-items-center mb-3" style="gap: 0.25rem 0.75rem">
@@ -41,7 +44,7 @@ button, and that has to be 検索 rather than a page button.
     </div>
 </div>
 
-<div class="brunch-table">
+<div class="brunch-table brunch-list">
     {% include 'ui/_filter_results.html' %}
 </div>
 {% endblock %}
